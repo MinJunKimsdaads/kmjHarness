@@ -1,6 +1,6 @@
 {
   "$comment": "모든 레포의 툴체인 버전을 여기서만 관리합니다. kmjh doctor가 이 값과 각 레포를 비교합니다.",
-  "node": "22",
+  "node": "24",
   "packageManager": "pnpm@10",
   "versions": {
     "react": "^19.0.0",
@@ -13,6 +13,18 @@
     "prettier": "^3.3.0",
     "vitest": "^4.0.0",
     "tailwindcss": "^4.0.0"
+  },
+  "supportFloors": {
+    "$comment": "지원이 끝난 버전의 경계. 레벨과 무관하게 doctor 가 경고한다. 분기마다 갱신 — Electron 은 최신 3개 메이저, Node 는 유지보수 중인 LTS, Next 는 최신 2개 메이저.",
+    "asOf": "2026-11",
+    "node": 22,
+    "packages": {
+      "electron": 43,
+      "next": 15,
+      "react": 18
+    },
+    "bigFileMB": 5,
+    "bigDirMB": 10
   },
   "scriptContract": {
     "dev": null,

@@ -41,9 +41,23 @@ CI도, git 훅도, AI 에이전트도 이 이름만 알면 됩니다.
 | **L1** 기본 | `AGENTS.md` · `.editorconfig` · `.claude/` · 검증 워크플로(경고 모드) | 없음 |
 | **L2** 계약 | 스크립트 계약(`verify`) · Prettier · 줄바꿈 정규화 · 워크플로 차단 모드 | 낮음 |
 | **L3** 린트 | ESLint 9 flat config 통일 · 린트 툴체인 상향 | 중간 |
-| **L4** 완전 | 툴체인 버전까지 완전 일치 (React 19 · Node 22 · pnpm) | 높음 |
+| **L4** 완전 | 툴체인 버전까지 완전 일치 (React 19 · Node 24 · pnpm) | 높음 |
 
 레벨은 건너뛸 수 없습니다. 각 레포는 자기 속도로 올라갑니다.
+
+### 2-1. 레벨과 무관하게 보는 것 — 위생 검사
+
+편입 레벨은 "표준에 얼마나 맞췄나"이지만, 어떤 문제는 레벨과 상관없이 위험합니다.
+`core/hygiene.js` 가 L0 레포에서도 다음을 진단합니다 (쓰기 없음).
+
+| 검사 | 기준 |
+|---|---|
+| 지원이 끝난 버전 | `toolchain.json` 의 `supportFloors` — Electron · Next · React 메이저, 워크플로·`.nvmrc` 의 Node |
+| 비밀값을 Actions 변수로 읽음 | `${{ vars.*SECRET* }}` 처럼 비밀 같은 이름 (error) |
+| 커밋된 `.env` | 비밀 같은 이름에 값이 있으면 error, 공개 설정뿐이면 info. `.env.example` 은 제외 |
+| 커밋된 큰 파일 | 5MB 넘는 파일, 10MB 넘는 `public/` 하위 폴더 |
+
+`supportFloors` 는 분기마다 갱신합니다 (`asOf` 에 기준 월).
 
 ### 3. 문서는 부탁, 설정은 규칙, 훅은 강제
 

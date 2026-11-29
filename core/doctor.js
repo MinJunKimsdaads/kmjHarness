@@ -11,6 +11,7 @@ import { resolveLayers } from './profiles.js';
 import { oneShotTest, testRunner } from './testscript.js';
 import { OP_LABEL } from './scan.js';
 import { agoKo } from './time.js';
+import { hygieneFindings } from './hygiene.js';
 
 
 const REQUIRED_SCRIPTS = ['dev', 'build', 'lint', 'format', 'typecheck', 'test', 'verify'];
@@ -152,6 +153,9 @@ export function diagnose(repo) {
         fix: 'install 실행' });
     }
   }
+
+  // — 지원 종료 버전 · 비밀값 · 큰 파일 (레벨 무관)
+  for (const x of hygieneFindings(repo, tc)) f.push(x);
 
   if (!repo.pkg) return finalize(repo, f);
 
