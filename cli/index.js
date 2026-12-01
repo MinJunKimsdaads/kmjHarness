@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // kmjh — kmjHarness CLI. UI와 동일한 core를 호출한다.
-import { scanWorkspace, listRepoNames } from '../core/scan.js';
+import { scanWorkspace, listRepoNames, scanRepo } from '../core/scan.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
@@ -10,6 +10,7 @@ import { readWorkspace, writeWorkspace, setExcluded, excludedNames } from '../co
 import { staleDeps } from '../core/deps.js';
 import { nowTask, otherIssues } from '../core/steps.js';
 import { startServer } from '../server/index.js';
+import { startRun } from '../core/run.js';
 
 const [, , cmd = 'list', ...rest] = process.argv;
 const flag = (n) => rest.includes(n);
@@ -166,6 +167,24 @@ function cmdScan() {
   console.log(`\n  레지스트리 갱신 — 관리 중 ${Object.keys(ws.repos).length}개 (새로 등록 ${added}개), 미편입 ${unmanaged}개\n`);
 }
 
+// 포맷을 돌리기 전에 '무엇이 바뀌는지' 먼저 본다. 쓰기 없음.
+// 빌드 산출물 말고 레포에 커밋된 서드파티까지 섞여 들어오는 것을 사람이 눈으로 확인하는 자리다.
+async function cmdFormatPreview() {
+  const name = arg();
+  if (!name) fail(`  레포 이름이 필요합니다.  예: kmjh format-preview flight-plan-3D`);
+  let repo = null;
+  try { repo = scanRepo(name); } catch { /* 아래에서 처리 */ }
+  if (!repo) fail(`  그런 레포가 없습니다: ${name}`);
+
+  const job = startRun(repo, 'format:preview');
+  let i = 0;
+  const flush = () => { while (i < job.lines.length) console.log(`  ${job.lines[i++]}`); };
+  while (job.status === 'running') { flush(); await new Promise((r) => setTimeout(r, 150)); }
+  flush();
+  console.log('');
+  process.exit(job.status === 'passed' ? 0 : 1);
+}
+
 const commands = {
   list: cmdList,
   scan: cmdScan,
@@ -175,6 +194,7 @@ const commands = {
   adopt: () => { rest.push('--to', '0'); cmdPlan(flag('--apply')); },
   exclude: () => cmdExclude(true),
   include: () => cmdExclude(false),
+  'format-preview': cmdFormatPreview,
   levels: () => { console.log(''); for (const l of LEVELS) console.log(`  ${C.b}${l.name}${C.x}  ${l.summary}`); console.log(''); },
   dashboard: () => startServer(),
   help: () => console.log(`
@@ -185,6 +205,7 @@ const commands = {
   kmjh promote <repo> [--to N] --apply   실제 적용
   kmjh exclude <repo>                이 머신에서 그 폴더를 목록에서 빼기
   kmjh include <repo>                뺀 폴더 다시 넣기
+  kmjh format-preview <repo>         포맷하면 무엇이 바뀌는지 먼저 보기 (쓰기 없음)
   kmjh levels                        편입 레벨 설명
   kmjh dashboard                     UI 대시보드 실행
 `),

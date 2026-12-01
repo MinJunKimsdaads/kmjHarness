@@ -99,3 +99,23 @@ test('마커 추출은 블록만 떼어낸다', () => {
   assert.equal(managedBlock(text), `${BEGIN}\n규약\n${END}`);
   assert.equal(managedBlock('마커 없음'), null);
 });
+
+test('drift: 줄바꿈만 CRLF 로 바뀐 관리 파일은 손댄 것으로 보지 않는다', () => {
+  const name = 'd-crlf';
+  const repo = fakeRepo(name, { pkg: { name, scripts: { build: 'vite build' } } });
+  applyPlan(repo, planLevel(repo, 1));
+
+  const rel = '.editorconfig';
+  const abs = path.join(ws, name, rel);
+  const lf = fs.readFileSync(abs, 'utf8');
+  assert.ok(lf.includes('\n'), '관리 파일이 깔렸다');
+
+  // Windows 에서 git 이 체크아웃할 때 하는 일을 그대로 흉내낸다
+  fs.writeFileSync(abs, lf.replace(/\n/g, '\r\n'), 'utf8');
+  const after = diagnose(scanRepo(name)).findings.find((f) => f.id === 'drift');
+  assert.equal(after, undefined, 'CRLF 로만 바뀐 것은 drift 가 아니다');
+
+  // 내용을 진짜로 고치면 잡아야 한다
+  fs.writeFileSync(abs, lf + '\nindent_size = 99\n', 'utf8');
+  assert.match(diagnose(scanRepo(name)).findings.find((f) => f.id === 'drift')?.detail ?? '', /editorconfig/);
+});

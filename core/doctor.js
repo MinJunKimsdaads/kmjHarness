@@ -3,9 +3,9 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { toolchain, exists, readJson } from './paths.js';
-import { hash } from './apply.js';
+import { hashManaged } from './apply.js';
 import { managedBlock } from './markers.js';
-import { hasStep } from './verifyscript.js';
+import { hasStep, usesBin } from './verifyscript.js';
 import { staleDeps } from './deps.js';
 import { resolveLayers } from './profiles.js';
 import { oneShotTest, testRunner } from './testscript.js';
@@ -50,9 +50,9 @@ export function diagnose(repo) {
       let text;
       try { text = fs.readFileSync(path.join(repo.dir, rel), 'utf8'); }
       catch { return true; }                               // 파일이 사라진 것도 drift
-      if (scope !== 'block') return hash(text) !== want;
+      if (scope !== 'block') return hashManaged(text) !== want;
       const blk = managedBlock(text);
-      return blk === null || hash(blk) !== want;           // 블록을 통째로 지운 것도 drift
+      return blk === null || hashManaged(blk) !== want;    // 블록을 통째로 지운 것도 drift
     }).map(([rel]) => rel);
     if (drifted.length) {
       f.push({ id: 'drift', sinceLevel: 0, severity: 'warn', title: `관리 파일이 손으로 수정됨 — ${drifted.length}개`,
@@ -194,8 +194,21 @@ export function diagnose(repo) {
       detail: `표준은 ${wantPm} 입니다.`, fix: 'L4에서 전환' });
   }
 
-  // — 툴체인 버전 스큐
   const deps = repo.deps ?? { ...(repo.pkg.dependencies || {}), ...(repo.pkg.devDependencies || {}) };
+
+  // — 스크립트가 쓰는 도구가 설치 목록에 없는가
+  // '있는데 돌 수 없는 스크립트'는 계약을 지킨 것처럼 보이지만 지키지 않은 것이다.
+  // 도구가 들어오는 레벨이 서로 다르므로(포맷은 L2, 린트는 L3) sinceLevel 도 도구별로 다르다.
+  for (const [bin, since, names] of [['prettier', 2, ['format', 'format:check']], ['eslint', 3, ['lint', 'lint:fix']]]) {
+    const used = names.filter((n) => usesBin(scripts[n], bin));
+    if (!used.length || bin in deps) continue;
+    add({ id: `script-tool-missing:${bin}`, sinceLevel: since, severity: 'error',
+      title: `스크립트가 쓰는 도구가 없음 — ${bin}`,
+      detail: `${used.join(' · ')} 스크립트는 ${bin} 을 부르는데 devDependencies 에 ${bin} 이 없습니다. 실행하면 바로 실패합니다.`,
+      fix: `재적용(L${since}) 으로 추가` });
+  }
+
+  // — 툴체인 버전 스큐
   for (const name of TRACKED) {
     if (!(name in deps)) continue;
     const want = tc.versions[name]; if (!want) continue;

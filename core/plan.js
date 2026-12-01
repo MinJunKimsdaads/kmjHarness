@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { harnessRoot, readJson, toolchain } from './paths.js';
 import { BEGIN, END } from './markers.js';
-import { insertStep, hasStep } from './verifyscript.js';
+import { insertStep, hasStep, usesBin } from './verifyscript.js';
 import { harnessVersion } from './registry.js';
 import { levelById } from './levels.js';
 import { profileFragments, profileFile, resolveLayers } from './profiles.js';
@@ -123,6 +123,7 @@ function transformPackage(repo, level) {
   const pm = pmOf(repo);
   const s = pkg.scripts || (pkg.scripts = {});
   const notes = [];
+  const tc = toolchain();
 
   if (level >= 2) {
     const added = [];
@@ -144,7 +145,10 @@ function transformPackage(repo, level) {
     put('lint', 'eslint .');
     put('lint:fix', 'eslint . --fix');
     put('format', 'prettier --write .');
-    put('format:check', 'prettier --check .');
+    // format 을 다른 도구로 바꿔 둔 레포에 prettier 짝을 억지로 끼워 넣지 않는다.
+    // 그 레포의 올바른 format:check 가 무엇인지는 하네스가 알 수 없다 —
+    // doctor 가 '계약 미충족'으로 알리고, 무엇을 넣을지는 사람이 정한다.
+    if (usesBin(s.format, 'prettier')) put('format:check', 'prettier --check .');
     // watch · coverage 변형은 방법을 아는 러너에만 만든다 (모르는 러너에 플래그를 붙이면 깨진 명령이 된다)
     const runner = testRunner(s.test);
     if (runner === 'vitest') put('test:watch', s.test.replace(/\s+run\b/, ''));
@@ -158,10 +162,22 @@ function transformPackage(repo, level) {
     // 이을 스크립트가 하나도 없으면 빈 verify 를 만들지 않는다 (doctor 가 '없음'으로 알린다)
     if (verifyChain(pm, s, lintReady)) put('verify', verifyChain(pm, s, lintReady));
     if (added.length) notes.push(`스크립트 ${added.length}개 추가: ${added.join(', ')}`);
+
+    // 포맷 스크립트를 넣는 레벨에서 포맷 도구도 같이 넣는다.
+    // 안 그러면 '있는데 돌 수 없는 format 스크립트'가 남는다 — L3 가 린트 설정과 린트 도구를
+    // 함께 넣는 것과 같은 원칙이다. 버전은 toolchain.json 의 versions.prettier 하나만 본다.
+    if (usesBin(s.format, 'prettier') || usesBin(s['format:check'], 'prettier')) {
+      const dev = pkg.devDependencies || (pkg.devDependencies = {});
+      const want = tc.versions?.prettier;
+      if (want && !(dev.prettier && aheadOrEqual(dev.prettier, want))) {
+        dev.prettier = want;
+        pkg.devDependencies = Object.fromEntries(Object.entries(dev).sort(([a], [b]) => a.localeCompare(b)));
+        notes.push(`포맷 도구 추가: prettier ${want}`);
+      }
+    }
   }
 
   if (level >= 4) {
-    const tc = toolchain();
     const et = tc.enforceToolchain || { add: {}, prepare: null };
     const dev = pkg.devDependencies || (pkg.devDependencies = {});
     const added4 = [];

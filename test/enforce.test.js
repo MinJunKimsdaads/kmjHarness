@@ -132,3 +132,30 @@ test('doctor: 빌드 산출물이 포맷 대상에서 안 빠지면 알려준다
   write(`${name}/.prettierignore`, 'node_modules\ndist/\n');
   assert.equal(f(), undefined, 'dist/ 처럼 슬래시가 붙어도 인정한다');
 });
+
+test('L2 는 포맷 스크립트와 함께 prettier 도 넣고, 레포가 앞서 있으면 내리지 않는다', () => {
+  const dev = pkgOf(planLevel(fakeRepo('e-pr1', { pkg: base }), 2)).devDependencies ?? {};
+  assert.match(dev.prettier ?? '', /^\^3\./, 'L2 에서 prettier 가 들어온다');
+
+  const ahead = { ...base, devDependencies: { prettier: '^3.9.9' } };
+  const dev2 = pkgOf(planLevel(fakeRepo('e-pr2', { pkg: ahead }), 2)).devDependencies;
+  assert.equal(dev2.prettier, '^3.9.9', '이미 표준 이상이면 그대로 둔다');
+
+  const other = { ...base, scripts: { ...base.scripts, format: 'biome format --write .' } };
+  const dev3 = pkgOf(planLevel(fakeRepo('e-pr3', { pkg: other }), 2)).devDependencies ?? {};
+  assert.equal(dev3.prettier, undefined, '다른 도구로 바꿔 썼으면 요구하지 않는다');
+});
+
+test('doctor: 스크립트는 있는데 그 도구가 없으면 잡는다 (도구별 레벨)', () => {
+  const name = 'e-pr4';
+  const pkg = { ...base, scripts: { ...base.scripts, format: 'prettier --write .' }, devDependencies: {} };
+  write(`${name}/package.json`, pkg);
+  write(`${name}/kmjharness.json`, { harness: '0.0.1', profile: 'react-vite', level: 2 });
+  const at2 = diagnose(scanRepo(name)).findings;
+  assert.equal(at2.find((f) => f.id === 'script-tool-missing:prettier')?.severity, 'error');
+  assert.equal(at2.find((f) => f.id === 'script-tool-missing:eslint')?.severity, 'info',
+    '린트 도구는 L3 부터이므로 L2 에서는 예고만 한다');
+
+  write(`${name}/package.json`, { ...pkg, devDependencies: { prettier: '^3.6.0' } });
+  assert.equal(diagnose(scanRepo(name)).findings.find((f) => f.id === 'script-tool-missing:prettier'), undefined);
+});
