@@ -7,12 +7,11 @@ React 레포, Next 레포, Node 서비스, 바닐라 HTML 프로젝트가 뒤섞
 **어느 레포를 열든 명령어와 규칙이 같아지도록** 만드는 것이 목적입니다.
 
 ```
-github2/
-├─ kmjHarness/        ← 표준의 단일 출처 (이 레포)
-├─ age-of-sail/       ← React + Electron
-├─ flight-plan/       ← React + OpenLayers
-├─ resume/            ← Next.js
-└─ opensky-scheduler/ ← Node 배치
+kmjHarness/           ← 표준의 단일 출처 (이 레포) — 어디에 두든 된다
+Documents/github/
+├─ age-of-sail/       ← React + Electron       ┐
+├─ synex-ladder-view/ ← React (Ladder-View-Lib) │ kmjh link 로 이 기기에 연결.
+└─ work/resume/       ← Next.js                 ┘ 레포 주소로 알아보므로 위치·폴더 이름은 자유
 ```
 
 ---
@@ -65,12 +64,19 @@ CI도, git 훅도, AI 에이전트도 이 이름만 알면 됩니다.
 
 ```bash
 git clone https://github.com/MinJunKimsdaads/kmjHarness.git
-cd kmjHarness
-node cli/index.js scan        # 형제 폴더의 레포를 훑어 레지스트리 생성
-node cli/index.js dashboard   # → http://127.0.0.1:4321
+cd kmjHarness && npm link                 # kmjh 명령 등록 (선택)
+
+cd ~/Documents/github/age-of-sail && kmjh link   # 프로젝트 폴더에서 한 번
+kmjh find ~/Documents/github                     # 여러 개면 찾아서 골라 연결
+kmjh dashboard                                   # → http://127.0.0.1:4321
 ```
 
-이 레포는 **관리 대상 레포들과 같은 폴더에 두어야 합니다.** 부모 폴더를 워크스페이스로 봅니다.
+**프로젝트는 레포 주소(git origin)로 알아봅니다.** 폴더 이름이 기기마다 달라도 같은 프로젝트입니다.
+어느 폴더가 어느 레포인지는 기기마다 `kmjh link` 로 등록하고, 그 기록은 이 기기의 `workspace.json`(커밋 안 함)에만 남습니다.
+origin 원격이 없는 폴더는 연결할 수 없습니다.
+
+예전 버전(0.2 이하, 하네스와 같은 폴더의 레포를 자동으로 훑던 방식)의 `workspace.json` 은 처음 실행할 때 한 번 새 형식으로 바뀌고,
+원본은 `workspace.json.bak` 으로 남습니다.
 
 ### 대시보드
 
@@ -81,7 +87,7 @@ node cli/index.js dashboard   # → http://127.0.0.1:4321
 - **버튼 하나로 끝까지** — 누르면 바뀔 파일 목록이 먼저 나오고, **[적용하고 확인]**을 눌러야만 *적용 → install → verify* 가 차례로 돌아갑니다. 실패하면 거기서 멈추고 로그 끝부분을 보여줍니다
 - **GitHub과의 차이** — 브랜치 옆 `↑N`(push 안 된 커밋) · `↓N`(뒤처진 커밋). 뒤처지면 pull 이 먼저, push 안 된 커밋은 할 일이 없을 때 알려 줍니다. 대시보드는 fetch·push 를 하지 않으므로 숫자는 마지막 fetch 기준입니다
 - **줄을 누르면 펼침** — 지금 할 일 / 나중에(레벨을 올리면 해결되는 것, 접힘) / 참고(접힘), 순서, 버전 비교
-- **폴더 제외** — 하네스가 필요 없는 폴더는 펼친 뒤 [이 폴더 제외]. 이 머신의 `workspace.json` 에만 적힙니다
+- **폴더 제외** — 목록에서 숨기고 싶은 레포는 펼친 뒤 [이 폴더 제외]. 연결은 그대로이고, 이 기기의 `workspace.json` 에만 적힙니다
 - **설명서** 탭 — 원칙 · 표준 버전 · 레벨 상세 · 명령어 · 파일 소유권 · 용어 · FAQ
 
 머지 충돌 중인 레포에는 적용 버튼이 없고, 서버도 적용을 거부합니다.
@@ -91,12 +97,15 @@ node cli/index.js dashboard   # → http://127.0.0.1:4321
 대시보드와 완전히 같은 로직(`core/`)을 씁니다.
 
 ```bash
-node cli/index.js list                        # 레포 목록 · 편입 상태 · 지금 할 일
+node cli/index.js link [폴더]                 # 이 기기의 프로젝트로 연결 (안 주면 지금 폴더)
+node cli/index.js unlink <이름|주소|폴더>      # 이 기기에서 연결 끊기 (레포 파일은 그대로)
+node cli/index.js find <폴더> [--depth N]     # 폴더 아래 git 레포 찾기 — 연결은 하지 않음 (기본 2단계)
+node cli/index.js list                        # 연결된 프로젝트 · 편입 상태 · 지금 할 일
 node cli/index.js doctor [repo] [--json]      # 진단 (쓰기 없음)
 node cli/index.js plan <repo> --to 2          # 무엇이 바뀔지 미리보기
 node cli/index.js promote <repo> --to 2 --apply
-node cli/index.js scan                        # 레지스트리 재생성
-node cli/index.js exclude <repo>              # 이 머신에서 그 폴더를 목록에서 빼기 (include 로 되돌림)
+node cli/index.js scan                        # 하네스 쪽 기록 재생성
+node cli/index.js exclude <repo>              # 이 기기에서 목록에서 빼기 (include 로 되돌림)
 node cli/index.js levels                      # 편입 레벨 설명
 ```
 
@@ -109,15 +118,17 @@ node cli/index.js levels                      # 편입 레벨 설명
 
 ```
 core/        순수 로직. CLI와 UI가 공유하는 유일한 진실
-  paths        하네스/워크스페이스 경로
+  paths        하네스 경로
+  remote       레포 주소 맞추기 (프로젝트를 알아보는 키)
+  link         이 기기의 폴더 ↔ 레포 연결 · 찾기
   detect       package.json 지문 → 프로파일 판별 (모노레포는 하위 패키지까지)
   profiles     프로파일 상속(extends) · 바깥 층(layers)
-  scan         레포 스캔 + git 상태 분류
+  scan         연결된 레포 스캔 + git 상태 분류
   doctor       진단 규칙 (쓰기 없음)
   levels       편입 레벨 L0~L4 정의
   plan         레벨별 변경 계획 — dry-run 전용, 절대 쓰지 않음
   apply        계획을 실제로 디스크에 쓰는 유일한 곳
-  registry     양방향 핸드셰이크
+  registry     이 기기의 기록(workspace.json) · 양방향 핸드셰이크
   deps         선언 ≠ 설치 감지
   versions     툴체인 버전 비교
   steps        "지금 뭘 눌러야 하는가" 계산 (nowTask — 대시보드와 list 공용)
@@ -140,7 +151,7 @@ your-repo/
 ├─ .kmjharness/            kmjh 소유. 직접 편집 금지
 │  ├─ eslint.config.js       공용 flat config
 │  └─ manifest.json          관리 파일 해시 (drift 감지용)
-├─ .claude/settings.json   ../kmjHarness 참조 선언
+├─ .claude/settings.local.json  이 기기의 kmjHarness 절대 경로 (커밋 안 함 — .git/info/exclude)
 ├─ .github/workflows/
 │  ├─ ci.yml                 당신 것 — 하네스가 절대 건드리지 않음
 │  └─ kmjh-verify.yml        하네스 것 — 이름이 달라 충돌 없음

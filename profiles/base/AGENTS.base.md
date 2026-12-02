@@ -4,4 +4,4 @@
 - 커밋 메시지는 Conventional Commits (`feat:`, `fix:`, `chore:` …).
 - `.kmjharness/`, `.github/workflows/ci.yml` 등 **관리 파일은 직접 수정하지 말 것.** 변경은 `kmjh sync`로만 이뤄진다.
 - 공통 표준 문서: https://github.com/MinJunKimsdaads/kmjHarness/tree/main/docs
-- 이 레포의 표준 설정은 `../kmjHarness`에 있다. 필요하면 참조할 것.
+- 표준은 https://github.com/MinJunKimsdaads/kmjHarness 에서 관리한다. 이 기기에 하네스가 연결돼 있으면 그 위치는 `.claude/settings.local.json`의 `additionalDirectories`에 있다.

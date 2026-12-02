@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // kmjh — kmjHarness CLI. UI와 동일한 core를 호출한다.
-import { scanWorkspace, listRepoNames, scanRepo } from '../core/scan.js';
+import { scanWorkspace, scanRepo, missingLinks } from '../core/scan.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
 import { levelById, LEVELS, checkLevel, TOP_LEVEL } from '../core/levels.js';
-import { workspaceRoot } from '../core/paths.js';
-import { readWorkspace, writeWorkspace, setExcluded, excludedNames } from '../core/registry.js';
+import { harnessRoot } from '../core/paths.js';
+import { readWorkspace, writeWorkspace, setExcluded, excludedNames, findLink, listLinks, lastMigration } from '../core/registry.js';
+import { linkRepo, unlinkRepo, findRepos } from '../core/link.js';
+import { shortKey } from '../core/remote.js';
 import { staleDeps } from '../core/deps.js';
 import { nowTask, otherIssues } from '../core/steps.js';
 import { startServer } from '../server/index.js';
@@ -43,10 +45,26 @@ function taskOf(r) {
   return { ...nowTask(r, diagnosis, deps, { pendingSync: pending }), others: otherIssues(diagnosis) };
 }
 
+// 연결이 하나도 없을 때의 안내 (목록 · 진단 공통)
+function noLinksNote() {
+  console.log(`\n  이 기기에 연결된 프로젝트가 없습니다.\n` +
+    `  ${C.d}프로젝트 폴더에서  kmjh link${C.x}\n` +
+    `  ${C.d}여러 개를 찾으려면  kmjh find <폴더>${C.x}\n`);
+}
+
+// 연결은 남았는데 폴더가 사라진 것들
+function missingNote() {
+  const gone = missingLinks();
+  if (!gone.length) return;
+  console.log(`  ${C.y}경로를 찾을 수 없는 연결 ${gone.length}개${C.x} ${C.d}— 폴더를 옮겼다면 그 폴더에서 kmjh link, 아니면 kmjh unlink <이름>${C.x}`);
+  for (const l of gone) console.log(`    ${l.name}  ${C.d}${shortKey(l.key)} · ${l.dir}${C.x}`);
+}
+
 function cmdList() {
+  if (!listLinks().length) return noLinksNote();
   const all = scanWorkspace();
   const repos = all.filter((r) => !r.excluded);
-  console.log(`\n${C.b}워크스페이스${C.x} ${workspaceRoot}\n`);
+  console.log(`\n${C.b}연결된 프로젝트${C.x} ${all.length}개  ${C.d}하네스 ${harnessRoot}${C.x}\n`);
   console.log(pad('레포', 22) + pad('프로파일', 24) + pad('레벨', 8) + pad('상태', 18) + pad('브랜치', 22) + '지금 할 일');
   console.log('─'.repeat(118));
   for (const r of repos) {
@@ -70,15 +88,19 @@ function cmdList() {
     console.log(`  ${C.d}↑ push 안 된 커밋 · ↓ GitHub보다 뒤처진 커밋 · ↕? 오래돼 확인 필요 (마지막 fetch·pull·push 기준 — kmjh 는 fetch 하지 않습니다)${C.x}`);
   }
   excludedNote(all.length - repos.length);
-  if (all.length !== repos.length) console.log('');
+  missingNote();
+  if (all.length !== repos.length || missingLinks().length) console.log('');
 }
 
 function cmdDoctor() {
   const only = arg();
-  // 이름을 직접 준 경우에는 제외한 폴더라도 보여준다
-  const all = scanWorkspace();
-  const repos = all.filter((r) => (only ? r.name === only : !r.excluded));
-  if (only && !repos.length) fail(`레포를 찾을 수 없습니다: ${only}`);
+  if (!only && !listLinks().length) return noLinksNote();
+  // 이름(또는 주소·경로)을 직접 준 경우에는 제외한 레포라도 보여준다
+  const target = only ? findLink(only) : null;
+  if (only && !target) fail(`연결된 레포가 아닙니다: ${only}`);
+  if (target?.missing) fail(`연결된 경로를 찾을 수 없습니다: ${target.dir}`);
+  const all = only ? [] : scanWorkspace();
+  const repos = only ? [scanRepo(target)] : all.filter((r) => !r.excluded);
   if (flag('--json')) {
     console.log(JSON.stringify(repos.map((r) => ({ ...diagnose(r), meta: r })), null, 2));
     return;
@@ -102,18 +124,20 @@ function cmdDoctor() {
 function cmdExclude(excluded) {
   const name = arg();
   if (!name) { console.error(`폴더 이름이 필요합니다. 예: kmjh ${excluded ? 'exclude' : 'include'} Diablo2`); process.exit(1); }
-  if (excluded && !listRepoNames().includes(name)) { console.error(`폴더를 찾을 수 없습니다: ${name}`); process.exit(1); }
+  if (excluded && !findLink(name)) { console.error(`연결된 레포가 아닙니다: ${name}`); process.exit(1); }
   if (!excluded && !excludedNames().includes(name)) { console.log(`\n  ${name} 은(는) 제외 목록에 없습니다.\n`); return; }
   const list = setExcluded(name, excluded);
   console.log(`\n  ${excluded ? `${name} 을(를) 목록에서 뺐습니다` : `${name} 을(를) 다시 넣었습니다`}` +
-    `  ${C.d}(제외 ${list.length}개 — 이 머신의 workspace.json 에만 기록)${C.x}\n`);
+    `  ${C.d}(제외 ${list.length}개 — 이 기기의 workspace.json 에만 기록)${C.x}\n`);
 }
 
 function cmdPlan(apply) {
   const name = arg();
   if (!name) fail('레포 이름이 필요합니다. 예: kmjh promote age-of-sail --to 1');
-  const repo = scanWorkspace().find((r) => r.name === name);
-  if (!repo) fail(`레포를 찾을 수 없습니다: ${name}`);
+  const link = findLink(name);
+  if (!link) fail(`연결된 레포가 아닙니다: ${name}\n  그 프로젝트 폴더에서 kmjh link 를 먼저 하세요.`);
+  if (link.missing) fail(`연결된 경로를 찾을 수 없습니다: ${link.dir}`);
+  const repo = scanRepo(link);
   const toIdx = rest.indexOf('--to');
   // --to 없이 불렀는데 이미 구현된 최고 레벨이면 할 일이 없다 → 안내만 하고 정상 종료(0)
   if (toIdx < 0 && repo.level != null && repo.level >= TOP_LEVEL) {
@@ -140,31 +164,85 @@ function cmdPlan(apply) {
   if (!apply) { console.log(`  ${C.d}실제 적용: kmjh promote ${name} --to ${target} --apply${C.x}\n`); return; }
   if (blocked) process.exit(1);
   const res = applyPlan(repo, plan);
-  console.log(`\n  ${C.g}적용 완료${C.x} — ${res.written.length}개 파일, workspace.json 등록됨\n`);
+  console.log(`\n  ${C.g}적용 완료${C.x} — ${res.written.length}개 파일, workspace.json 등록됨`);
+  if (res.local?.error) console.log(`  ${C.y}${res.local.error}${C.x}`);
+  else if (res.local?.changed) console.log(`  ${C.d}이 기기의 하네스 위치를 ${res.local.path} 에 적었습니다 (커밋되지 않음)${C.x}`);
+  console.log('');
 }
 
 function cmdScan() {
-  // workspace.json 은 머신마다 다르므로 커밋하지 않는다.
-  // 각 레포의 kmjharness.json 을 읽어 레지스트리를 다시 만든다.
+  // workspace.json 은 기기마다 다르므로 커밋하지 않는다.
+  // 연결된 레포들의 kmjharness.json 을 읽어 하네스 쪽 기록(repos)을 다시 만든다. 키는 레포 주소.
   const repos = scanWorkspace();
   const ws = readWorkspace();
   ws.repos = ws.repos || {};
   let added = 0, unmanaged = 0;
   for (const r of repos) {
     if (!r.config) { unmanaged++; continue; }
-    if (!ws.repos[r.name]) added++;
-    ws.repos[r.name] = {
+    if (!ws.repos[r.key]) added++;
+    ws.repos[r.key] = {
       profile: r.config.profile ?? r.detectedProfile,
       addons: r.config.addons ?? r.detectedAddons,
       level: r.config.level ?? 0,
-      lastSync: ws.repos[r.name]?.lastSync ?? null,
+      lastSync: ws.repos[r.key]?.lastSync ?? null,
     };
   }
-  for (const name of Object.keys(ws.repos)) {
-    if (!repos.some((r) => r.name === name)) { delete ws.repos[name]; console.log(`  ${C.d}유령 레포 제거: ${name}${C.x}`); }
+  // 경로가 사라진 연결의 기록은 남긴다 (폴더를 옮긴 경우 다시 연결하면 그대로 이어진다)
+  const kept = new Set(listLinks(ws).map((l) => l.key));
+  for (const key of Object.keys(ws.repos)) {
+    if (!kept.has(key)) { delete ws.repos[key]; console.log(`  ${C.d}연결이 없는 기록 제거: ${shortKey(key)}${C.x}`); }
   }
   writeWorkspace(ws);
   console.log(`\n  레지스트리 갱신 — 관리 중 ${Object.keys(ws.repos).length}개 (새로 등록 ${added}개), 미편입 ${unmanaged}개\n`);
+}
+
+// 지금 폴더(또는 준 경로)를 이 기기의 프로젝트로 연결한다
+function cmdLink() {
+  const target = arg() ?? process.cwd();
+  let res;
+  try { res = linkRepo(target); } catch (e) { if (e.code === 'LINK_ERROR') fail(`\n  ${e.message}\n`); throw e; }
+  const head = res.already ? '이미 연결돼 있습니다' : res.moved ? '연결 위치를 옮겼습니다' : '연결했습니다';
+  console.log(`\n  ${C.g}${head}${C.x}  ${C.b}${res.name}${C.x}  ${C.d}${shortKey(res.key)}${C.x}`);
+  console.log(`  ${C.d}${res.dir}${C.x}`);
+  if (res.level == null) console.log(`  미편입 — 편입하려면 kmjh adopt ${res.name} --apply`);
+  else console.log(`  L${res.level} 로 편입된 레포입니다.`);
+  if (res.local?.error) console.log(`  ${C.y}${res.local.error}${C.x}`);
+  else if (res.local) console.log(`  ${C.d}이 기기의 하네스 위치: ${res.local.path} (커밋되지 않음)${C.x}`);
+  console.log('');
+}
+
+function cmdUnlink() {
+  const target = arg() ?? process.cwd();
+  let res;
+  try { res = unlinkRepo(target); } catch (e) { if (e.code === 'LINK_ERROR') fail(`\n  ${e.message}\n`); throw e; }
+  console.log(`\n  연결을 끊었습니다  ${C.b}${res.name}${C.x}  ${C.d}${shortKey(res.key)}${C.x}`);
+  console.log(`  ${C.d}이 기기의 기록만 지웠습니다. 레포의 kmjharness.json · 표준 파일은 그대로입니다.${C.x}\n`);
+}
+
+// 폴더 아래의 git 레포를 찾아 보여 준다. 자동으로 연결하지 않는다.
+function cmdFind() {
+  const root = arg();
+  if (!root) fail('찾을 폴더가 필요합니다. 예: kmjh find C:\\Users\\me\\Documents\\github');
+  const di = rest.indexOf('--depth');
+  const depth = di >= 0 ? Number(rest[di + 1]) : 2;
+  if (!Number.isInteger(depth) || depth < 0 || depth > 5) fail('--depth 는 0~5 사이의 정수여야 합니다');
+  let found;
+  try { found = findRepos(root, { depth }); } catch (e) { if (e.code === 'LINK_ERROR') fail(`\n  ${e.message}\n`); throw e; }
+  console.log(`\n${C.b}찾은 git 레포${C.x} ${found.length}개  ${C.d}${root} 에서 ${depth}단계 아래까지${C.x}\n`);
+  for (const f of found) {
+    const state = f.linked ? `${C.g}연결됨${C.x}`
+      : !f.key ? `${C.r}연결 불가${C.x} ${C.d}(${f.remote ? '알 수 없는 원격 주소' : 'origin 없음'})${C.x}`
+      : f.linkedElsewhere ? `${C.y}다른 폴더로 연결됨${C.x} ${C.d}${f.linkedElsewhere}${C.x}`
+      : '연결 안 됨';
+    console.log(`  ${pad(f.name, 26)}${pad(f.adopted ? '편입됨' : '미편입', 10)}${state}`);
+    console.log(`    ${C.d}${f.dir}${f.key ? ' · ' + shortKey(f.key) : ''}${C.x}`);
+  }
+  const todo = found.filter((f) => f.key && !f.linked && !f.linkedElsewhere);
+  if (todo.length) {
+    console.log(`\n  ${C.d}연결하려면 (고른 것만):${C.x}`);
+    for (const f of todo) console.log(`    kmjh link "${f.dir}"`);
+  }
+  console.log('');
 }
 
 // 포맷을 돌리기 전에 '무엇이 바뀌는지' 먼저 본다. 쓰기 없음.
@@ -188,6 +266,9 @@ async function cmdFormatPreview() {
 const commands = {
   list: cmdList,
   scan: cmdScan,
+  link: cmdLink,
+  unlink: cmdUnlink,
+  find: cmdFind,
   doctor: cmdDoctor,
   plan: () => cmdPlan(false),
   promote: () => cmdPlan(flag('--apply')),
@@ -198,18 +279,32 @@ const commands = {
   levels: () => { console.log(''); for (const l of LEVELS) console.log(`  ${C.b}${l.name}${C.x}  ${l.summary}`); console.log(''); },
   dashboard: () => startServer(),
   help: () => console.log(`
-  kmjh list                          레포 목록 · 편입 상태 · 지금 할 일
-  kmjh scan                          레지스트리 재생성 (클론 직후에 한 번)
+  kmjh link [폴더]                   이 기기의 프로젝트로 연결 (폴더를 안 주면 지금 폴더)
+  kmjh unlink <이름|주소|폴더>        이 기기에서 연결 끊기 (레포 파일은 그대로)
+  kmjh find <폴더> [--depth N]       폴더 아래의 git 레포 찾기 (연결은 하지 않음, 기본 2단계)
+  kmjh list                          연결된 프로젝트 · 편입 상태 · 지금 할 일
+  kmjh scan                          하네스 쪽 기록 재생성
   kmjh doctor [repo] [--json]        진단 (쓰기 없음)
   kmjh plan <repo> [--to N]          무엇이 바뀔지 미리보기 (--to 없으면 다음 레벨, 이미 L3면 안내만)
   kmjh promote <repo> [--to N] --apply   실제 적용
-  kmjh exclude <repo>                이 머신에서 그 폴더를 목록에서 빼기
+  kmjh exclude <repo>                이 기기에서 그 레포를 목록에서 빼기 (연결은 유지)
   kmjh include <repo>                뺀 폴더 다시 넣기
   kmjh format-preview <repo>         포맷하면 무엇이 바뀌는지 먼저 보기 (쓰기 없음)
   kmjh levels                        편입 레벨 설명
   kmjh dashboard                     UI 대시보드 실행
 `),
 };
+
+// 옛 형식(폴더 이름 기준)의 workspace.json 이면 여기서 한 번 변환되고, 무엇을 옮겼는지 알린다
+if (!['help', '--help', '-h'].includes(cmd)) {
+  readWorkspace();
+  if (lastMigration) {
+    const m = lastMigration;
+    console.log(`\n  ${C.y}workspace.json 을 새 형식으로 바꿨습니다${C.x} — 프로젝트를 폴더 이름 대신 레포 주소로 알아봅니다.`);
+    console.log(`  ${C.d}옮긴 연결 ${m.moved.length}개 (${m.from}) · 원본: ${m.backup}${C.x}`);
+    if (m.skipped.length) console.log(`  ${C.d}origin 주소가 없어 옮기지 못한 폴더: ${m.skipped.join(', ')}${C.x}`);
+  }
+}
 
 if (cmd === '--help' || cmd === '-h') commands.help();
 else if (!Object.hasOwn(commands, cmd)) { console.error(`알 수 없는 명령입니다: ${cmd}`); commands.help(); process.exit(1); }

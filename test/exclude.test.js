@@ -1,11 +1,11 @@
-import { ws, write, fakeRepo } from './helpers.js';
+import { ws, write, fakeRepo, resetWorkspace, keyOf } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readWorkspace, writeWorkspace, setExcluded, excludedNames } from '../core/registry.js';
+import { readWorkspace, setExcluded, excludedNames } from '../core/registry.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan } from '../core/apply.js';
 import { TOP_LEVEL } from '../core/levels.js';
@@ -18,12 +18,12 @@ write('keep/kmjharness.json', { harness: '0.0.1', profile: 'data', level: 0 });
 write('datafolder/readme.txt', 'x');
 
 test('레지스트리는 KMJH_REGISTRY 로 옮겨진다 (테스트가 진짜 workspace.json 을 건드리지 않음)', () => {
-  writeWorkspace({ repos: {} });
+  resetWorkspace({ repos: {} });
   assert.ok(fs.existsSync(path.join(ws, 'workspace.json')));
 });
 
 test('setExcluded 는 중복 없이 넣고 빼며, 다른 키를 보존한다', () => {
-  writeWorkspace({ harnessVersion: '9.9.9', repos: { a: { level: 1 } } });
+  resetWorkspace({ harnessVersion: '9.9.9', repos: { a: { level: 1 } } });
   setExcluded('datafolder', true);
   setExcluded('datafolder', true);
   assert.deepEqual(excludedNames(), ['datafolder']);
@@ -33,7 +33,8 @@ test('setExcluded 는 중복 없이 넣고 빼며, 다른 키를 보존한다', 
 });
 
 test('scan 결과에 excluded 표시가 붙는다 (목록에서 숨기는 건 호출하는 쪽)', () => {
-  writeWorkspace({ repos: {}, exclude: ['datafolder'] });
+  resetWorkspace({ repos: {} });
+  setExcluded('datafolder', true);
   const full = Object.fromEntries(scanWorkspace().map((r) => [r.name, r.excluded]));
   const quick = Object.fromEntries(quickScanWorkspace().map((r) => [r.name, r.excluded]));
   assert.equal(full.datafolder, true); assert.equal(full.keep, false);
@@ -41,25 +42,27 @@ test('scan 결과에 excluded 표시가 붙는다 (목록에서 숨기는 건 �
 });
 
 test('kmjh scan 은 exclude 를 보존한다', () => {
-  writeWorkspace({ repos: { ghost: { level: 0 } }, exclude: ['datafolder'] });
+  resetWorkspace({ repos: { ghost: { level: 0 } } });
+  setExcluded('datafolder', true);
   kmjh('scan');
   const w = readWorkspace();
-  assert.deepEqual(w.exclude, ['datafolder']);
-  assert.ok(w.repos.keep);            // 정상 동작도 그대로
-  assert.ok(!w.repos.ghost);
+  assert.deepEqual(excludedNames(w), ['datafolder']);
+  assert.ok(w.repos[keyOf('keep')]);  // 정상 동작도 그대로 (키는 레포 주소)
+  assert.ok(!w.repos.ghost);          // 연결이 없는 기록은 지운다
 });
 
 test('applyPlan 은 exclude 를 보존한다', () => {
-  writeWorkspace({ repos: {}, exclude: ['datafolder'] });
+  resetWorkspace({ repos: {} });
+  setExcluded('datafolder', true);
   const repo = fakeRepo('applied', { detectedProfile: 'data' });
   applyPlan(repo, planLevel(repo, 0));
   const w = readWorkspace();
-  assert.deepEqual(w.exclude, ['datafolder']);
-  assert.equal(w.repos.applied.level, 0);
+  assert.deepEqual(excludedNames(w), ['datafolder']);
+  assert.equal(w.repos[keyOf('applied')].level, 0);
 });
 
 test('kmjh exclude / include, list · doctor 는 제외한 폴더를 숨기고 개수만 알린다', () => {
-  writeWorkspace({ repos: {} });
+  resetWorkspace({ repos: {} });
   kmjh('exclude', 'datafolder');
   assert.deepEqual(excludedNames(), ['datafolder']);
   const list = kmjh('list');
@@ -79,7 +82,7 @@ test('kmjh exclude / include, list · doctor 는 제외한 폴더를 숨기고 �
 const run = (...args) => spawnSync(process.execPath, [cli, ...args], { env: process.env, encoding: 'utf8' });
 
 test('include 는 제외 목록에 없는 이름이면 workspace.json 을 다시 쓰지 않는다', () => {
-  writeWorkspace({ repos: {}, exclude: [] });
+  resetWorkspace({ repos: {} });
   const file = path.join(ws, 'workspace.json');
   const before = fs.readFileSync(file, 'utf8');
   fs.utimesSync(file, new Date(0), new Date(0));

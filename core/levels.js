@@ -35,7 +35,7 @@ export const LEVELS = [
       'AGENTS.md — 마커 안쪽은 kmjh, 바깥은 당신',
       'CLAUDE.md — "@AGENTS.md" 한 줄',
       '.editorconfig',
-      '.claude/settings.json — ../kmjHarness 참조 선언',
+      '.claude/settings.local.json — 이 기기의 하네스 위치 (커밋하지 않음 · 옛 settings.json 의 ../kmjHarness 는 정리)',
       '.github/workflows/kmjh-verify.yml — 경고 모드',
     ],
     keeps: ['기존 ci.yml', 'package.json', '린트·포맷 설정'],

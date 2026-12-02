@@ -1,12 +1,15 @@
-// 하네스 루트와 워크스페이스 루트를 찾는다.
-// kmjHarness가 github2/kmjHarness 에 있으므로, 워크스페이스는 그 부모다.
+// 하네스 루트를 찾는다.
+//
+// 프로젝트의 위치는 하네스와 상관없다 — 기기마다 kmjh link 로 등록한다 (core/registry.js).
+// legacyWorkspaceRoot 는 옛 방식(하네스의 부모 폴더 = 워크스페이스)의 workspace.json 을
+// 새 형식으로 한 번 옮길 때와, 찾기의 기본 폴더로만 쓴다.
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 
 export const harnessRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// KMJH_WORKSPACE: 테스트·비교용으로 워크스페이스 위치를 바꿀 때만 쓴다. 평소엔 비워 둔다.
-export const workspaceRoot = process.env.KMJH_WORKSPACE
+// KMJH_WORKSPACE: 테스트·비교용으로 옛 워크스페이스 위치를 바꿀 때만 쓴다. 평소엔 비워 둔다.
+export const legacyWorkspaceRoot = process.env.KMJH_WORKSPACE
   ? path.resolve(process.env.KMJH_WORKSPACE)
   : path.dirname(harnessRoot);
 

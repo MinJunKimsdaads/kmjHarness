@@ -14,8 +14,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { harnessRoot, workspaceRoot, toolchain } from '../core/paths.js';
+import { harnessRoot, toolchain } from '../core/paths.js';
 import { scanWorkspace, scanRepoAsync, quickScanWorkspace, listRepoNames } from '../core/scan.js';
+import { findLink } from '../core/registry.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
@@ -57,10 +58,14 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
-// 워크스페이스에 실제로 있는 폴더 이름만 받는다 ('../' 같은 경로가 끼어들 수 없게).
+// 이 기기에 연결된 레포 이름만 받는다 ('../' 같은 경로가 끼어들 수 없게 — 경로로는 찾지 않는다).
 async function findRepo(name) {
-  if (typeof name !== 'string' || !listRepoNames().includes(name)) throw new HttpError(404, '레포를 찾을 수 없습니다');
-  return scanRepoAsync(name);
+  if (typeof name !== 'string') throw new HttpError(404, '레포를 찾을 수 없습니다');
+  // 연결은 있는데 폴더가 사라졌으면 목록에는 보이므로, 무엇을 하면 되는지 알려 준다
+  const gone = findLink(name);
+  if (gone?.missing && gone.name === name) throw new HttpError(404, `폴더를 찾을 수 없습니다 (${gone.dir}) — 옮겼다면 그 폴더에서 kmjh link`);
+  if (!listRepoNames().includes(name)) throw new HttpError(404, '레포를 찾을 수 없습니다');
+  return scanRepoAsync(findLink(name));
 }
 
 // 쓰기·실행 요청은 제외한 폴더에 하지 않는다
@@ -130,7 +135,7 @@ async function handle(req, res, port) {
 
   // 빠른 목록 — git · 진단 · 의존성 검사를 하지 않는다.
   if (url.pathname === '/api/repos') {
-    return json(res, 200, { workspaceRoot, harnessVersion: harnessVersion(), repos: quickScanWorkspace(), runs: allJobs() });
+    return json(res, 200, { harnessRoot, harnessVersion: harnessVersion(), repos: quickScanWorkspace(), runs: allJobs() });
   }
 
   // 레포 하나의 전부
@@ -140,7 +145,7 @@ async function handle(req, res, port) {
 
   // toolchain.json 을 그대로 내려보낸다 — 설명서의 '표준 버전' 표가 여기서 만들어진다.
   if (url.pathname === '/api/meta') {
-    return json(res, 200, { workspaceRoot, harnessVersion: harnessVersion(), levels: LEVELS, toolchain: toolchain() });
+    return json(res, 200, { harnessRoot, harnessVersion: harnessVersion(), levels: LEVELS, toolchain: toolchain() });
   }
 
   // 예전 대시보드용 (모든 레포를 한 번에 — 느리다). 하위 호환을 위해 남겨 둔다.
@@ -152,15 +157,15 @@ async function handle(req, res, port) {
       return { ...rest, scripts: pkg?.scripts ?? null, diagnosis: diagnose(r), toolchain: toolchainRows(r),
                deps, pendingSync: pending, steps: nextSteps(r, deps, getJob(r.name), pending) };
     });
-    return json(res, 200, { workspaceRoot, levels: LEVELS, repos, runs: allJobs(), toolchain: toolchain() });
+    return json(res, 200, { harnessRoot, levels: LEVELS, repos, runs: allJobs(), toolchain: toolchain() });
   }
 
-  // 이 머신에서 하네스를 적용하지 않을 폴더 지정/해제 (workspace.json 의 exclude)
+  // 이 기기에서 목록에 보이지 않게 할 레포 지정/해제 (workspace.json 의 연결 항목에 표시)
   if (url.pathname === '/api/exclude' && req.method === 'POST') {
     const { name, excluded } = await readBody(req);
     if (typeof name !== 'string' || typeof excluded !== 'boolean') throw new HttpError(400, 'name 과 excluded(true/false)가 필요합니다');
-    // 다시 넣기는 폴더가 사라진 이름도 정리할 수 있게 허용한다
-    if (excluded && !listRepoNames().includes(name)) throw new HttpError(404, '레포를 찾을 수 없습니다');
+    // 다시 넣기는 폴더가 사라진 연결도 정리할 수 있게 허용한다
+    if (excluded ? !listRepoNames().includes(name) : !findLink(name)) throw new HttpError(404, '레포를 찾을 수 없습니다');
     return json(res, 200, { name, excluded, exclude: setExcluded(name, excluded) });
   }
 
@@ -224,7 +229,7 @@ export function startServer(port = 4321, { quiet = false } = {}) {
   server.on('listening', () => {
     if (quiet) return;
     const started = new Date().toLocaleTimeString('ko-KR');
-    console.log(`\n  kmjHarness 대시보드\n  http://127.0.0.1:${server.address().port}\n\n  워크스페이스: ${workspaceRoot}\n  코드 로드 시각: ${started}\n\n  core/ 를 수정하면 재시작이 필요합니다 (npm run dashboard:watch 를 쓰면 자동)\n  종료: Ctrl+C\n`);
+    console.log(`\n  kmjHarness 대시보드\n  http://127.0.0.1:${server.address().port}\n\n  하네스: ${harnessRoot}\n  코드 로드 시각: ${started}\n\n  core/ 를 수정하면 재시작이 필요합니다 (npm run dashboard:watch 를 쓰면 자동)\n  종료: Ctrl+C\n`);
   });
   server.listen(tryPort, '127.0.0.1');
   return server;

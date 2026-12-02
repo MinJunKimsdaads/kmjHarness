@@ -1,5 +1,9 @@
-// 테스트용 임시 워크스페이스. paths.js 가 import 시점에 KMJH_WORKSPACE 를 읽으므로
+// 테스트용 임시 폴더. paths.js · registry.js 가 import 시점에 환경 변수를 읽으므로
 // 이 파일을 다른 core 모듈보다 먼저 import 해야 한다.
+//
+// 실제로는 프로젝트마다 kmjh link 로 이 기기에 연결한다 (레포 주소가 키).
+// 테스트에서는 임시 폴더 바로 아래 폴더를 만들 때(write · fakeRepo) 자동으로 연결해 두고,
+// 키는 가짜 주소 https://example.test/ws/<폴더> 를 쓴다.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +14,38 @@ process.env.KMJH_WORKSPACE = ws;
 // 진짜 kmjHarness/workspace.json 을 건드리지 않도록 레지스트리도 임시 폴더로 (파일이라 레포로 잡히지 않는다)
 process.env.KMJH_REGISTRY = path.join(ws, 'workspace.json');
 
+const REGISTRY = process.env.KMJH_REGISTRY;
+const readReg = () => { try { return JSON.parse(fs.readFileSync(REGISTRY, 'utf8')); } catch { return {}; } };
+const writeReg = (obj) => fs.writeFileSync(REGISTRY, JSON.stringify({ version: 2, links: {}, repos: {}, ...obj }, null, 2) + '\n');
+
+export const keyOf = (rel) => `https://example.test/ws/${rel.replaceAll('\\', '/').toLowerCase()}`;
+
+// 임시 폴더 아래의 폴더를 연결한다 (kmjh link 가 하는 일 중 workspace.json 부분만)
+export function linkDir(rel) {
+  const reg = readReg();
+  const links = reg.links || {};
+  const dir = path.join(ws, rel);
+  // 이미 (진짜 주소로든) 연결된 폴더면 그대로 둔다
+  const existing = Object.entries(links).find(([, v]) => v && path.resolve(v.path) === path.resolve(dir));
+  if (existing) return existing[0];
+  const key = keyOf(rel);
+  writeReg({ ...reg, links: { ...links, [key]: { path: dir, linkedAt: 'test' } } });
+  return key;
+}
+
+// workspace.json 을 통째로 다시 쓰되, 지금까지의 연결은 남긴다
+export function resetWorkspace(extra = {}) {
+  writeReg({ links: readReg().links || {}, ...extra });
+}
+
+const topOf = (rel) => rel.replaceAll('\\', '/').split('/')[0];
+const autoLink = (rel) => {
+  const top = topOf(rel);
+  if (top && !top.startsWith('.') && rel.includes('/') && top !== 'workspace.json') linkDir(top);
+};
+
 export function write(rel, content) {
+  autoLink(rel);
   const abs = path.join(ws, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, typeof content === 'string' ? content : JSON.stringify(content, null, 2));
@@ -21,9 +56,10 @@ export function write(rel, content) {
 export function fakeRepo(name, { pkg = null, config = null, detectedProfile = 'react-vite', profile } = {}) {
   const dir = path.join(ws, name);
   fs.mkdirSync(dir, { recursive: true });
+  const key = linkDir(name);
   if (pkg) write(`${name}/package.json`, pkg);
   return {
-    name, dir, pkg, config, level: config?.level ?? null,
+    name, key, dir, pkg, config, level: config?.level ?? null,
     packageManager: 'pnpm', detectedProfile, profile: profile ?? detectedProfile,
     detectedAddons: [], files: fs.readdirSync(dir),
   };
@@ -49,3 +85,7 @@ export function mergeConflictRepo(rel) {
   write(`${rel}/a.txt`, 'mine\n'); git(rel, 'commit', '-qam', 'mine');
   try { git(rel, 'merge', 'other'); } catch { /* 충돌로 실패하는 게 정상 */ }
 }
+
+// 두 번 스캔한 결과 비교용. lastCommit 의 '(3 seconds ago)' 같은 상대 시각은 두 스캔 사이에
+// 초가 넘어가면 달라지므로 그 부분만 떼고 비교한다.
+export const stableScan = (r) => ({ ...r, lastCommit: r.lastCommit?.replace(/ \([^()]*\)$/, '') ?? r.lastCommit });

@@ -37,6 +37,18 @@ function removal(repo, relRaw, note) {
 
 
 
+// 옛 버전(0.2 이하)은 settings.json 의 additionalDirectories 를 ['../kmjHarness'] 로 덮어썼다.
+// 그 항목만 뺀 새 내용을 돌려준다. 고칠 게 없으면 null, 빼고 나니 빈 파일이면 'remove'.
+export function legacySettingsCleanup(cur) {
+  const dirs = cur?.permissions?.additionalDirectories;
+  if (!Array.isArray(dirs) || !dirs.includes('../kmjHarness')) return null;
+  const next = structuredClone(cur);
+  next.permissions.additionalDirectories = dirs.filter((d) => d !== '../kmjHarness');
+  if (!next.permissions.additionalDirectories.length) delete next.permissions.additionalDirectories;
+  if (!Object.keys(next.permissions).length) delete next.permissions;
+  return Object.keys(next).length ? next : 'remove';
+}
+
 // 하네스 전용 워크플로 파일. 레포의 ci.yml 과 이름이 달라 충돌하지 않는다.
 export const WORKFLOW_REL = '.github/workflows/kmjh-verify.yml';
 
@@ -289,10 +301,16 @@ export function planLevel(repo, targetLevel) {
       migrating ? '내용은 AGENTS.md로 옮기고 import 한 줄만 남김' : 'Claude Code 호환용 import'));
     acts.push(action(repo, '.editorconfig', tpl('profiles', 'base', 'files', '.editorconfig'), 'update', '공통 에디터 설정', true));
 
-    const cur = readJson(path.join(repo.dir, '.claude', 'settings.json'), {});
-    const merged = { ...cur, permissions: { ...(cur.permissions || {}), additionalDirectories: ['../kmjHarness'] } };
-    acts.push(action(repo, '.claude/settings.json', JSON.stringify(merged, null, 2) + '\n', 'merge',
-      '기존 키는 보존하고 additionalDirectories만 병합'));
+    // 하네스 위치는 기기마다 달라 커밋하는 settings.json 에 두지 않는다 (이 기기의 settings.local.json 이 맡는다).
+    // 옛 버전이 settings.json 에 넣은 '../kmjHarness' 만 빼고, 다른 설정은 그대로 둔다.
+    const legacy = legacySettingsCleanup(readJson(path.join(repo.dir, '.claude', 'settings.json'), null));
+    if (legacy === 'remove') {
+      const r = removal(repo, '.claude/settings.json', "옛 '../kmjHarness' 참조만 있던 파일 — 이제 이 기기의 settings.local.json 이 대신함");
+      if (r) acts.push(r);
+    } else if (legacy) {
+      acts.push(action(repo, '.claude/settings.json', JSON.stringify(legacy, null, 2) + '\n', 'merge',
+        "옛 '../kmjHarness' 참조만 빼고 나머지 보존"));
+    }
 
     // 레포의 ci.yml 은 절대 건드리지 않는다. 하네스 전용 파일을 따로 놓아 충돌 자체를 없앤다.
     // L1은 경고 모드(실패해도 머지 안 막음), L2에서 차단 모드로 바뀐다.
