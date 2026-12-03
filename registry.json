@@ -1,0 +1,8 @@
+{
+  "$comment": "편입된 레포 명단 (레포 주소). kmjh 가 관리합니다 — 바뀌면 kmjHarness 를 커밋·push 해야 다른 기기에서 보입니다.",
+  "repos": {
+    "https://github.com/minjunkimsdaads/ladder-view-lib": {
+      "since": "2026-12-03"
+    }
+  }
+}
