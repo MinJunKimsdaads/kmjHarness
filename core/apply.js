@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { harnessRoot } from './paths.js';
 import { enroll, harnessVersion } from './registry.js';
+import { getSkill, skillSource, compareCommittedSkill, repoSkillStatus, SkillError, MARKER as SKILL_MARKER } from './skills.js';
 import { managedBlock } from './markers.js';
 
 export const hash = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16);
@@ -158,4 +159,144 @@ export function removeLocalLink(dir, harness = harnessRoot) {
   if (!Object.keys(next).length) fs.rmSync(file, { force: true });
   else fs.writeFileSync(file, JSON.stringify(next, null, 2) + '\n', 'utf8');
   return { path: LOCAL_SETTINGS, changed: true };
+}
+
+// ── 스킬 ────────────────────────────────────────────────────
+// 프로젝트의 .claude/skills/<이름>/ 에 받는다. 받은 폴더는 커밋하지 않는다 — .gitignore 에 그 폴더만 적는다
+// (프로젝트가 직접 커밋한 다른 스킬 폴더는 그대로 두기 위해 .claude/skills/ 전체를 막지 않는다).
+// 커밋되는 변경: kmjharness.json 의 skills · .gitignore 의 줄. 다른 기기에서는 '스킬 받기'로 같은 버전을 받는다.
+
+const MIN_SKILL_LEVEL = 1;
+const ignoreLine = (folder) => `/.claude/skills/${folder}/`;
+
+function editGitignore(dir, add = [], remove = []) {
+  const file = path.join(dir, '.gitignore');
+  const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const eol = cur.includes('\r\n') ? '\r\n' : '\n';
+  let lines = cur.split(/\r?\n/);
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const before = lines.join('\n');
+  lines = lines.filter((l) => !remove.includes(l.trim()));
+  const missing = add.filter((l) => !lines.some((x) => x.trim() === l));
+  if (missing.length) {
+    if (!lines.some((l) => l.trim() === '# kmjHarness 스킬 (kmjh skills 가 받는 폴더 — 커밋하지 않음)')) {
+      if (lines.length && lines[lines.length - 1].trim() !== '') lines.push('');
+      lines.push('# kmjHarness 스킬 (kmjh skills 가 받는 폴더 — 커밋하지 않음)');
+    }
+    lines.push(...missing);
+  }
+  if (lines.join('\n') === before) return false;
+  fs.writeFileSync(file, lines.join(eol) + eol, 'utf8');
+  return true;
+}
+
+// 디스크의 kmjharness.json 에 지금 적힌 스킬 (스캔한 뒤에 바뀌었을 수 있으므로 매번 다시 읽는다)
+function currentSkills(repo) {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(repo.dir, 'kmjharness.json'), 'utf8'));
+    return Array.isArray(cfg.skills) ? cfg.skills : [];
+  } catch { return []; }
+}
+
+function writeSkillList(repo, names) {
+  const file = path.join(repo.dir, 'kmjharness.json');
+  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const next = [...new Set(names)].sort();
+  const prev = Array.isArray(cfg.skills) ? [...cfg.skills].sort() : [];
+  if (JSON.stringify(prev) === JSON.stringify(next)) return false;
+  if (next.length) cfg.skills = next; else delete cfg.skills;
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+  return true;
+}
+
+function copySkill(repo, skill) {
+  const { dir: src, version } = skillSource(skill);
+  const target = path.join(repo.dir, '.claude', 'skills', skill.name);
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(src, target, { recursive: true });
+  if (skill.source === 'local') {
+    fs.writeFileSync(path.join(target, SKILL_MARKER), JSON.stringify({ name: skill.name, source: 'local', commit: 'local' }, null, 2) + '\n');
+  }
+  return version;
+}
+
+function skillGuard(repo) {
+  const blocked = applyBlocker(repo);
+  if (blocked) throw new ApplyBlockedError(blocked);
+  if (!repo.config) throw new SkillError('편입하지 않은 레포입니다. 먼저 L1 까지 올리세요.');
+  if ((repo.config.level ?? -1) < MIN_SKILL_LEVEL) throw new SkillError(`스킬은 L${MIN_SKILL_LEVEL} 이상에서 씁니다 (지금 L${repo.config.level}). L0 은 파일을 건드리지 않는 단계입니다.`);
+}
+
+// 쓸 스킬을 정한다. want 에 있는 것을 받고, 빠진 것은 지운다. 커밋된 스킬 폴더는 건드리지 않는다(migrateSkill 로).
+export function setRepoSkills(repo, want) {
+  skillGuard(repo);
+  const status = Object.fromEntries(repoSkillStatus(repo).map((s) => [s.name, s]));
+  const unknown = want.filter((n) => !getSkill(n));
+  if (unknown.length) throw new SkillError(`목록에 없는 스킬: ${unknown.join(', ')}`);
+  const committed = want.filter((n) => status[n]?.committed);
+  if (committed.length) throw new SkillError(`레포에 커밋된 스킬 폴더가 있습니다: ${committed.join(', ')} — 먼저 kmjh skills ${repo.name} --migrate`);
+
+  const declared = currentSkills(repo);
+  const removed = declared.filter((n) => !want.includes(n));
+  const installed = [];
+  for (const name of want) {
+    const st = status[name];
+    if (st?.installed && st.upToDate && st.folder === name) continue;
+    copySkill(repo, getSkill(name));
+    installed.push(name);
+  }
+  for (const name of removed) {
+    const target = path.join(repo.dir, '.claude', 'skills', name);
+    // 하네스가 받은 폴더(표시 파일이 있는 것)만 지운다
+    if (fs.existsSync(path.join(target, SKILL_MARKER))) fs.rmSync(target, { recursive: true, force: true });
+  }
+  const gitignore = editGitignore(repo.dir, want.map(ignoreLine), removed.map(ignoreLine));
+  const config = writeSkillList(repo, want);
+  return { installed, removed, changed: { gitignore, config } };
+}
+
+// 선언된 스킬 중 이 기기에 없거나 버전이 다른 것만 받는다 (다른 기기에서 처음 열 때)
+export function fetchRepoSkills(repo) {
+  skillGuard(repo);
+  const declared = currentSkills(repo);
+  const status = Object.fromEntries(repoSkillStatus({ ...repo, config: { ...repo.config, skills: declared } }).map((s) => [s.name, s]));
+  const fetched = [], skipped = [];
+  for (const name of declared) {
+    const skill = getSkill(name);
+    if (!skill) { skipped.push({ name, why: '하네스 목록에 없음 — kmjHarness 를 pull 하세요' }); continue; }
+    if (status[name]?.committed) { skipped.push({ name, why: '레포에 커밋된 폴더가 있음 — --migrate' }); continue; }
+    if (status[name]?.installed && status[name].upToDate) continue;
+    copySkill(repo, skill);
+    fetched.push(name);
+  }
+  editGitignore(repo.dir, declared.filter((n) => getSkill(n)).map(ignoreLine));
+  return { fetched, skipped };
+}
+
+// 레포에 커밋된 스킬 폴더를 하네스 목록으로 옮긴다.
+//   1) 목록의 고정 커밋과 비교 — 줄바꿈만 다른 파일은 같다고 본다. 내용이 다르면 멈춘다.
+//   2) git rm --cached 로 커밋에서 빼고(작업 폴더의 파일은 남김) 받은 버전으로 다시 놓는다.
+//   3) .gitignore 에 그 폴더를, kmjharness.json 에 이름을 적는다.
+// 결과는 스테이지된 삭제 + 두 파일 수정. 커밋은 사람이 한다.
+export function migrateSkill(repo, name, { dryRun = false } = {}) {
+  skillGuard(repo);
+  const st = repoSkillStatus(repo).find((s) => s.name === name);
+  if (!st?.folder || !st.committed) throw new SkillError(`레포에 커밋된 '${name}' 스킬 폴더가 없습니다`);
+  const cmp = compareCommittedSkill(repo, name, st.folder);
+  const result = { name, folder: st.folder, ...cmp };
+  if (!cmp.same) {
+    result.blocked = `레포의 파일이 목록의 버전과 다릅니다 (다른 파일 ${cmp.differ.length} · 레포에만 ${cmp.onlyRepo.length} · 원본에만 ${cmp.onlyUpstream.length}). `
+      + '레포에서 스킬을 고친 적이 있다면, 그 수정을 버릴지 직접 만든 스킬로 남길지 먼저 정하세요.';
+    return result;
+  }
+  if (dryRun) return result;
+  const blocked = applyBlocker(repo);
+  if (blocked) throw new ApplyBlockedError(blocked);
+  execFileSync('git', ['-C', repo.dir, 'rm', '-r', '-q', '--cached', '--', `.claude/skills/${st.folder}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  if (st.folder !== name) fs.rmSync(path.join(repo.dir, '.claude', 'skills', st.folder), { recursive: true, force: true });
+  copySkill(repo, getSkill(name));
+  editGitignore(repo.dir, [ignoreLine(name)]);
+  writeSkillList(repo, [...currentSkills(repo), name]);
+  return { ...result, migrated: true };
 }

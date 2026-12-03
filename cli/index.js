@@ -14,10 +14,17 @@ import { staleDeps } from '../core/deps.js';
 import { nowTask, otherIssues } from '../core/steps.js';
 import { startServer } from '../server/index.js';
 import { startRun } from '../core/run.js';
+import { listSkills, previewSkill, addSkill, addLocalSkill, checkUpdates, updateSkill, removeSkillFromList, setSkillProfiles, repoSkillStatus, fitsProfile, SkillError } from '../core/skills.js';
+import { setRepoSkills, fetchRepoSkills, migrateSkill } from '../core/apply.js';
 
 const [, , cmd = 'list', ...rest] = process.argv;
 const flag = (n) => rest.includes(n);
 const arg = () => rest.find((r) => !r.startsWith('-'));
+// --이름 값 꼴의 옵션 값 (없으면 null)
+const opt = (n) => { const i = rest.indexOf(n); return i >= 0 && rest[i + 1] && !rest[i + 1].startsWith('--') ? rest[i + 1] : null; };
+const list = (v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
+// 옵션 값으로 쓰인 낱말을 뺀 위치 인자들
+const positionals = () => rest.filter((r, i) => !r.startsWith('-') && !(i > 0 && /^--(to|depth|profiles|name|add|remove|commit)$/.test(rest[i - 1])));
 
 // 파이프·파일로 내보낼 때(그리고 NO_COLOR 일 때)는 색 코드를 넣지 않는다
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -270,6 +277,153 @@ async function cmdFormatPreview() {
   process.exit(job.status === 'passed' ? 0 : 1);
 }
 
+
+// ── 스킬 (하네스의 목록) ─────────────────────────────────────
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`);
+const skillErr = (fn) => { try { return fn(); } catch (e) { if (e.code === 'SKILL_ERROR' || e.code === 'APPLY_BLOCKED') fail(`\n  ${e.message}\n`); throw e; } };
+const harnessReminder = () => console.log(`  ${C.y}skills.json 이 바뀌었습니다${C.x} ${C.d}— kmjHarness 를 커밋·push 해야 다른 기기에서도 보입니다${C.x}`);
+
+function cmdSkill() {
+  const [sub = 'list', target] = positionals();
+  const profiles = list(opt('--profiles'));
+  if (sub === 'list') {
+    const all = listSkills();
+    if (!all.length) { console.log(`\n  스킬이 없습니다. ${C.d}kmjh skill add <GitHub 스킬 폴더 주소>${C.x}\n`); return; }
+    console.log(`\n${C.b}스킬${C.x} ${all.length}개\n`);
+    for (const s of all) {
+      const ver = s.source === 'local' ? (s.listed ? '직접 만든 스킬' : '직접 만든 스킬 · 목록에 없음') : `${s.commit.slice(0, 7)} · ${s.license ?? '?'}`;
+      console.log(`  ${pad(s.name, 26)}${pad(ver, 26)}${C.d}${s.profiles ? s.profiles.join(' · ') : '모든 프로파일'}${C.x}`);
+      if (s.source === 'git') console.log(`    ${C.d}${shortKey(s.repo)}${s.path ? '/' + s.path : ''}${C.x}`);
+    }
+    console.log('');
+    return;
+  }
+  if (sub === 'add') {
+    if (!target) fail('주소가 필요합니다. 예: kmjh skill add https://github.com/pbakaus/impeccable/tree/main/.claude/skills/impeccable');
+    const local = !/[:/\\]/.test(target);
+    if (local) {
+      // 직접 만든 스킬: skills/<이름>/SKILL.md 를 목록에 적는다
+      skillErr(() => addLocalSkill(target, { profiles }));
+      console.log(`\n  ${C.g}목록에 적었습니다${C.x} ${target} ${C.d}(직접 만든 스킬)${C.x}`); harnessReminder(); console.log('');
+      return;
+    }
+    const o = { name: opt('--name'), commit: opt('--commit') };
+    const p = skillErr(() => (flag('--apply') ? addSkill(target, { ...o, profiles }) : previewSkill(target, o)));
+    console.log(`\n  ${C.b}${p.name}${C.x}  ${C.d}${p.description ?? ''}${C.x}`);
+    console.log(`  출처      ${shortKey(p.repo)}${p.path ? '/' + p.path : ''}`);
+    console.log(`  고정 버전 ${p.commit.slice(0, 7)} ${C.d}(${p.ref})${C.x}`);
+    console.log(`  라이선스  ${p.license === '확인 필요' ? C.y + p.license + C.x : p.license}`);
+    console.log(`  용량      ${kb(p.bytes)} · 파일 ${p.files}개`);
+    console.log(`  프로파일  ${profiles ? profiles.join(' · ') : '모든 프로파일'}`);
+    if (!flag('--apply')) {
+      if (p.exists) console.log(`\n  ${C.y}이미 목록에 같은 이름이 있습니다${C.x} — 버전을 바꾸려면 kmjh skill update ${p.name}`);
+      else console.log(`\n  ${C.d}미리보기입니다. 추가하려면 --apply (쓸 프로파일은 --profiles react-vite,next)${C.x}`);
+    } else { console.log(`\n  ${C.g}skills.json 에 추가했습니다${C.x} ${C.d}(파일 본체는 넣지 않고 출처와 버전만)${C.x}`); harnessReminder(); }
+    console.log('');
+    return;
+  }
+  if (sub === 'check') {
+    const res = checkUpdates(target ? [target] : null);
+    console.log('');
+    for (const r of res) {
+      const st = r.error ? `${C.r}확인 못 함${C.x} ${C.d}${r.error.split('\n')[0]}${C.x}` : r.outdated ? `${C.y}업데이트 있음${C.x} ${r.commit.slice(0, 7)} → ${r.latest.slice(0, 7)}` : `${C.g}최신${C.x}`;
+      console.log(`  ${pad(r.name, 26)}${st}`);
+    }
+    if (res.some((r) => r.outdated)) console.log(`\n  ${C.d}받아들이려면 kmjh skill update <이름>${C.x}`);
+    console.log('');
+    return;
+  }
+  if (sub === 'update') {
+    if (!target) fail('스킬 이름이 필요합니다');
+    const r = skillErr(() => updateSkill(target, { commit: opt('--commit') }));
+    if (!r.changed) { console.log(`\n  ${target} 은(는) 이미 ${r.to.slice(0, 7)} 입니다\n`); return; }
+    console.log(`\n  ${C.g}${target}${C.x} ${r.from.slice(0, 7)} → ${r.to.slice(0, 7)}`);
+    harnessReminder();
+    console.log(`  ${C.d}각 프로젝트는 다음에 kmjh skills <레포> --fetch 할 때 새 버전을 받습니다${C.x}\n`);
+    return;
+  }
+  if (sub === 'profiles') {
+    if (!target) fail('스킬 이름이 필요합니다');
+    skillErr(() => setSkillProfiles(target, profiles));
+    console.log(`\n  ${target}: ${profiles ? profiles.join(' · ') : '모든 프로파일'}`); harnessReminder(); console.log('');
+    return;
+  }
+  if (sub === 'remove') {
+    if (!target) fail('스킬 이름이 필요합니다');
+    skillErr(() => removeSkillFromList(target));
+    console.log(`\n  목록에서 뺐습니다: ${target} ${C.d}(이미 받은 프로젝트의 폴더는 그대로)${C.x}`); harnessReminder(); console.log('');
+    return;
+  }
+  fail(`알 수 없는 하위 명령입니다: ${sub} (list · add · check · update · profiles · remove)`);
+}
+
+// ── 스킬 (프로젝트) ──────────────────────────────────────────
+function cmdSkills() {
+  const name = positionals()[0];
+  if (!name) fail('레포 이름이 필요합니다. 예: kmjh skills age-of-sail');
+  const link = findLink(name);
+  if (!link) fail(`연결된 레포가 아닙니다: ${name}`);
+  if (link.missing) fail(`연결된 경로를 찾을 수 없습니다: ${link.dir}`);
+  const repo = scanRepo(link);
+
+  if (flag('--fetch')) {
+    const r = skillErr(() => fetchRepoSkills(repo));
+    console.log(`\n  받은 스킬 ${r.fetched.length}개${r.fetched.length ? ': ' + r.fetched.join(', ') : ''}`);
+    for (const s of r.skipped) console.log(`  ${C.y}${s.name}${C.x} ${C.d}${s.why}${C.x}`);
+    console.log('');
+    return;
+  }
+  if (flag('--migrate')) {
+    const targets = repoSkillStatus(repo).filter((s) => s.committed && s.known);
+    if (!targets.length) { console.log(`\n  레포에 커밋된 스킬 중 하네스 목록에 있는 것이 없습니다\n`); return; }
+    for (const s of targets) {
+      const r = skillErr(() => migrateSkill(repo, s.name, { dryRun: !flag('--apply') }));
+      console.log(`\n  ${C.b}${s.name}${C.x}  ${C.d}레포의 .claude/skills/${r.folder}/ · 파일 ${r.files}개${C.x}`);
+      if (r.blocked) {
+        console.log(`  ${C.r}멈춤${C.x} ${r.blocked}`);
+        for (const f of r.differ.slice(0, 10)) console.log(`    다름      ${f}`);
+        for (const f of r.onlyRepo.slice(0, 10)) console.log(`    레포에만  ${f}`);
+        for (const f of r.onlyUpstream.slice(0, 10)) console.log(`    원본에만  ${f}`);
+        continue;
+      }
+      console.log(`  ${C.g}목록의 버전과 같음${C.x}${r.eolOnly.length ? ` ${C.d}(줄바꿈만 다른 파일 ${r.eolOnly.length}개: ${r.eolOnly.join(', ')} — 원본 레포의 줄바꿈으로 바뀝니다)${C.x}` : ''}`);
+      if (r.migrated) console.log(`  옮겼습니다 — 커밋에서 뺐고(git rm --cached), 받은 버전으로 다시 놓았습니다. ${C.d}.gitignore · kmjharness.json 수정${C.x}`);
+      else console.log(`  ${C.d}적용하면: 커밋에서 빼고(git rm --cached) 받은 버전을 놓은 뒤 .gitignore 와 kmjharness.json 에 적습니다${C.x}`);
+    }
+    console.log(flag('--apply') ? `\n  ${C.d}git status 로 확인한 뒤 커밋하세요${C.x}\n` : `\n  ${C.d}미리보기입니다. 적용하려면 --migrate --apply${C.x}\n`);
+    return;
+  }
+  const add = list(opt('--add')), remove = list(opt('--remove'));
+  if (add || remove) {
+    const cur = Array.isArray(repo.config?.skills) ? repo.config.skills : [];
+    const want = [...new Set([...cur.filter((n) => !(remove ?? []).includes(n)), ...(add ?? [])])];
+    if (!flag('--apply')) { console.log(`\n  쓸 스킬: ${want.join(', ') || '(없음)'}\n  ${C.d}적용하려면 --apply${C.x}\n`); return; }
+    const r = skillErr(() => setRepoSkills(repo, want));
+    console.log(`\n  ${C.g}적용 완료${C.x} 받음 ${r.installed.length}개${r.installed.length ? ' (' + r.installed.join(', ') + ')' : ''} · 지움 ${r.removed.length}개`);
+    if (r.changed.config || r.changed.gitignore) console.log(`  ${C.d}kmjharness.json · .gitignore 가 바뀌었습니다 — 커밋하세요 (스킬 폴더 자체는 커밋하지 않음)${C.x}`);
+    console.log('');
+    return;
+  }
+  // 상태만 보기
+  const st = repoSkillStatus(repo);
+  const all = listSkills();
+  console.log(`\n${C.b}${repo.name}${C.x}  ${C.d}${repo.profile ?? '?'} · L${repo.level ?? '-'}${C.x}\n`);
+  if (!st.length) console.log('  쓰는 스킬이 없습니다');
+  for (const s of st) {
+    const state = s.committed ? `${C.y}레포에 커밋됨${C.x} ${C.d}— --migrate 로 하네스 목록으로 옮길 수 있음${C.x}`
+      : !s.known ? `${C.r}하네스 목록에 없음${C.x} ${C.d}— kmjHarness 를 pull${C.x}`
+      : !s.installed ? `${C.y}이 기기에 없음${C.x} ${C.d}— --fetch${C.x}`
+      : !s.upToDate ? `${C.y}버전 다름${C.x} ${C.d}— --fetch${C.x}` : `${C.g}받음${C.x}`;
+    console.log(`  ${pad(s.name, 26)}${state}`);
+  }
+  const others = all.filter((s) => !st.some((x) => x.name === s.name));
+  if (others.length) {
+    console.log(`\n  ${C.d}더 쓸 수 있는 스킬:${C.x}`);
+    for (const s of others) console.log(`    ${pad(s.name, 24)}${fitsProfile(s, repo.profile) ? '' : C.d + '(이 프로파일용 아님) ' + C.x}${C.d}kmjh skills ${repo.name} --add ${s.name} --apply${C.x}`);
+  }
+  console.log('');
+}
+
 const commands = {
   list: cmdList,
   scan: cmdScan,
@@ -285,6 +439,8 @@ const commands = {
   'format-preview': cmdFormatPreview,
   levels: () => { console.log(''); for (const l of LEVELS) console.log(`  ${C.b}${l.name}${C.x}  ${l.summary}`); console.log(''); },
   dashboard: () => startServer(),
+  skill: cmdSkill,
+  skills: cmdSkills,
   help: () => console.log(`
   kmjh link [폴더]                   이 기기의 프로젝트로 연결 (폴더를 안 주면 지금 폴더)
   kmjh unlink <이름|주소|폴더>        이 기기에서 연결 끊기 (레포 파일은 그대로)
@@ -297,6 +453,18 @@ const commands = {
   kmjh exclude <repo>                이 기기에서 그 레포를 목록에서 빼기 (연결은 유지)
   kmjh include <repo>                뺀 폴더 다시 넣기
   kmjh format-preview <repo>         포맷하면 무엇이 바뀌는지 먼저 보기 (쓰기 없음)
+
+  kmjh skill [list]                  하네스의 스킬 목록 (skills.json + skills/)
+  kmjh skill add <주소> [--profiles a,b] [--name x] [--commit sha] [--apply]   GitHub 스킬 폴더 주소로 추가 (먼저 미리보기)
+  kmjh skill add <이름>              skills/<이름>/ 에 직접 만든 스킬을 목록에 적기
+  kmjh skill check [이름]            원본에 새 버전이 있는지 (네트워크)
+  kmjh skill update <이름> [--commit sha]   고정 버전 바꾸기
+  kmjh skill profiles <이름> --profiles a,b   쓸 프로파일 바꾸기 (빼면 모든 프로파일)
+  kmjh skill remove <이름>           목록에서 빼기
+  kmjh skills <repo>                 그 프로젝트의 스킬 상태
+  kmjh skills <repo> --add a,b [--remove c] --apply   쓸 스킬 정하고 받기 (L1 이상)
+  kmjh skills <repo> --fetch         선언된 스킬을 이 기기에 받기 (다른 기기에서 처음 열 때)
+  kmjh skills <repo> --migrate [--apply]   레포에 커밋된 스킬을 하네스 목록으로 옮기기
   kmjh levels                        편입 레벨 설명
   kmjh dashboard                     UI 대시보드 실행
 `),

@@ -282,6 +282,8 @@ export function planLevel(repo, targetLevel) {
     release: repo.config?.release ?? false,
     // 바깥 층 선언은 사람이 적는 값이라 그대로 보존한다 (없으면 키 자체를 만들지 않는다)
     ...(Array.isArray(repo.config?.layers) ? { layers: repo.config.layers } : {}),
+    // 이 프로젝트에 쓰는 스킬 이름들 (kmjh skills 가 관리). 레벨을 바꿔도 그대로 둔다.
+    ...(Array.isArray(repo.config?.skills) && repo.config.skills.length ? { skills: repo.config.skills } : {}),
   };
   for (const l of resolveLayers(repo)) {
     if (!l.ok) warnings.push(`바깥 층 '${l.name}'을(를) 읽지 못했습니다 — ${l.problem}`);

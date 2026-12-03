@@ -18,6 +18,9 @@ import { harnessRoot, toolchain } from '../core/paths.js';
 import { scanWorkspace, scanRepoAsync, quickScanWorkspace, listRepoNames } from '../core/scan.js';
 import { findLink, notHere } from '../core/registry.js';
 import { harnessStateAsync, harnessNotices } from '../core/harness.js';
+import { listSkills, previewSkill, addSkill, addLocalSkill, checkUpdates, updateSkill, setSkillProfiles, repoSkillStatus } from '../core/skills.js';
+import { setRepoSkills, fetchRepoSkills, migrateSkill } from '../core/apply.js';
+import { listLinks, readRepoConfig } from '../core/registry.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
@@ -213,6 +216,62 @@ async function handle(req, res, port) {
     return json(res, 200, applyPlan(repo, planLevel(repo, level)));
   }
 
+  // ── 스킬 ──
+  // 하네스의 스킬 목록 + 이 기기에 연결된 프로젝트 중 몇 개가 쓰는지 (kmjharness.json 만 읽는다 — git 없음)
+  if (url.pathname === '/api/skills' && req.method === 'GET') {
+    const used = {};
+    for (const l of listLinks()) {
+      if (l.missing) continue;
+      for (const n of readRepoConfig(l.dir)?.skills ?? []) (used[n] ??= []).push(l.name);
+    }
+    return json(res, 200, { skills: listSkills().map((s) => ({ ...s, usedBy: used[s.name] ?? [] })) });
+  }
+  // 아래 넷은 원격 git 에 묻는다 (몇 초 걸릴 수 있다)
+  if (url.pathname === '/api/skills/preview' && req.method === 'POST') {
+    const { url: u, name, commit } = await readBody(req);
+    return json(res, 200, previewSkill(u, { name, commit }));
+  }
+  if (url.pathname === '/api/skills/add' && req.method === 'POST') {
+    const { url: u, name, commit, profiles, local } = await readBody(req);
+    if (local) return json(res, 200, addLocalSkill(local, { profiles }));
+    return json(res, 200, addSkill(u, { name, commit, profiles }));
+  }
+  if (url.pathname === '/api/skills/check' && req.method === 'POST') {
+    return json(res, 200, { updates: checkUpdates() });
+  }
+  if (url.pathname === '/api/skills/update' && req.method === 'POST') {
+    const { name, commit } = await readBody(req);
+    return json(res, 200, updateSkill(name, { commit }));
+  }
+  if (url.pathname === '/api/skills/profiles' && req.method === 'POST') {
+    const { name, profiles } = await readBody(req);
+    setSkillProfiles(name, profiles);
+    return json(res, 200, { name, profiles: profiles ?? null });
+  }
+  // 프로젝트 하나의 스킬 상태 / 정하기 / 받기 / 커밋된 스킬 옮기기
+  if (url.pathname === '/api/repo/skills' && req.method === 'GET') {
+    const repo = await findRepo(url.searchParams.get('name'));
+    return json(res, 200, { name: repo.name, profile: repo.profile, level: repo.level, skills: repoSkillStatus(repo) });
+  }
+  if (url.pathname === '/api/repo/skills' && req.method === 'POST') {
+    const { name, skills } = await readBody(req);
+    if (!Array.isArray(skills) || !skills.every((x) => typeof x === 'string')) throw new HttpError(400, 'skills 는 이름 배열이어야 합니다');
+    const repo = await findRepo(name);
+    refuseExcluded(repo);
+    return json(res, 200, setRepoSkills(repo, skills));
+  }
+  if (url.pathname === '/api/repo/skills/fetch' && req.method === 'POST') {
+    const repo = await findRepo((await readBody(req)).name);
+    refuseExcluded(repo);
+    return json(res, 200, fetchRepoSkills(repo));
+  }
+  if (url.pathname === '/api/repo/skills/migrate' && req.method === 'POST') {
+    const { name, skill, apply = false } = await readBody(req);
+    const repo = await findRepo(name);
+    refuseExcluded(repo);
+    return json(res, 200, migrateSkill(repo, skill, { dryRun: !apply }));
+  }
+
   json(res, 404, { error: 'not found' });
 }
 
@@ -223,6 +282,7 @@ export function startServer(port = 4321, { quiet = false } = {}) {
     handle(req, res, server.address().port).catch((e) => {
       if (e instanceof HttpError) return json(res, e.status, { error: e.message });
       if (e?.code === 'APPLY_BLOCKED') return json(res, 409, { error: e.message });
+      if (e?.code === 'SKILL_ERROR') return json(res, 400, { error: e.message });
       // 내부 오류의 스택은 터미널에만 남기고, 브라우저에는 메시지만 보낸다
       console.error(e);
       json(res, 500, { error: `서버 오류 — ${e?.message || e}` });
