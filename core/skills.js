@@ -291,13 +291,14 @@ export function updateSkill(name, { commit } = {}) {
 // 프로젝트의 .claude/skills/<이름>/ 이 지금 어떤가.
 //   declared: kmjharness.json 에 적혀 있다      installed: 이 기기에 받아져 있다 (표시 파일 기준)
 //   committed: 그 폴더가 git 에 커밋돼 있다      upToDate: 받은 버전이 목록의 고정 커밋과 같다
-export function repoSkillStatus(repo) {
+// git: false 면 git 에 묻지 않는다 (committed 는 false) — 대시보드 목록용
+export function repoSkillStatus(repo, { git: useGit = true } = {}) {
   const declared = Array.isArray(repo.config?.skills) ? repo.config.skills : [];
   const all = listSkills();
   const byName = Object.fromEntries(all.map((s) => [s.name, s]));
   const base = path.join(repo.dir, '.claude', 'skills');
   const folders = skillFolders(repo.dir);          // 폴더 이름 → SKILL.md 의 name
-  const tracked = trackedSkillDirs(repo.dir);
+  const tracked = useGit ? trackedSkillDirs(repo.dir) : new Set();
   // 목록에 있는 스킬과 같은 것: 폴더 이름이 같거나, SKILL.md 의 name 이 같다
   const folderOf = (name) => (folders[name] !== undefined ? name : Object.keys(folders).find((f) => folders[f] === name) ?? null);
   const names = [...new Set([...declared, ...all.map((s) => s.name).filter((n) => folderOf(n))])].sort();

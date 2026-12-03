@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { readJson } from './paths.js';
 import { detectProfile, detectAddons, detectPackageManager, collectDeps } from './detect.js';
 import { profileExists } from './profiles.js';
+import { repoSkillStatus } from './skills.js';
 import { readWorkspace, readRoster, readRepoConfig, handshake, listLinks, findLink, notHere } from './registry.js';
 
 // git 에 묻는 것들. 동기(CLI)와 비동기(대시보드 서버) 두 방식이 같은 목록을 쓰고,
@@ -196,6 +197,9 @@ export function quickRepo(link, roster = readRoster()) {
     key: b.key,
     dir: b.dir,
     level: b.cfg?.level ?? null,
+    // 선언된 스킬과 이 기기에 받았는지 (파일만 본다 — git 없음)
+    skills: repoSkillStatus({ dir: b.dir, config: b.cfg, profile: b.profile }, { git: false })
+      .filter((s) => s.declared).map(({ name, installed, upToDate, known }) => ({ name, installed, upToDate, known })),
     profile: b.profile,
     detectedProfile: b.detectedProfile,
     addons: detectAddons({ pkg: b.pkg, deps: b.deps }),
