@@ -94,6 +94,30 @@ origin 원격이 없는 폴더는 연결할 수 없습니다.
 
 한쪽만 등록된 프로젝트(명단에만 있거나 `kmjharness.json` 에만 있음)에는 하네스를 적용하지 않고, 무엇을 pull 해야 하는지 알려 줍니다.
 
+### 스킬
+
+Claude Code 스킬은 kmjHarness 의 `skills.json` 한 곳에서 관리하고, 프로젝트는 쓸 스킬의 **이름만** `kmjharness.json` 에 적습니다.
+
+| 스킬 | 출처 | 고정 버전 | 라이선스 | 프로파일 |
+|---|---|---|---|---|
+| `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) `.claude/skills/impeccable` | `5af4319` | Apache-2.0 | react-vite · next · static · game |
+| `design-taste-frontend` | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) `skills/taste-skill` | `12af471` | MIT | react-vite · next · static |
+
+- **남이 만든 스킬은 출처와 고정 커밋만** 적습니다. 파일은 각 기기가 받아 `.cache/skills/` 에 두고, 프로젝트의 `.claude/skills/<이름>/` 으로 복사합니다.
+  루트의 `LICENSE` · `NOTICE` 도 함께 옵니다. 줄바꿈은 원본 레포의 `.gitattributes` 를 따릅니다.
+- **직접 만든 스킬은** `skills/<이름>/SKILL.md` 로 kmjHarness 에 파일째 둡니다.
+- 프로젝트에 받은 스킬 폴더는 **커밋하지 않습니다** (`.gitignore` 에 그 폴더만 추가). 다른 기기에서는 `kmjh skills <repo> --fetch` 로 같은 버전을 받습니다.
+- 스킬은 L1 이상인 프로젝트에만 씁니다.
+
+```bash
+kmjh skill add https://github.com/<owner>/<repo>/tree/main/<스킬 폴더>              # 미리보기 (이름·라이선스·용량)
+kmjh skill add https://github.com/<owner>/<repo>/tree/main/<스킬 폴더> --profiles react-vite --apply
+kmjh skill check                         # 원본에 새 버전이 있는지
+kmjh skill update impeccable             # 고정 버전을 원본의 지금 커밋으로
+kmjh skills age-of-sail --add impeccable --apply   # 프로젝트에 쓰기
+kmjh skills age-of-sail --migrate        # 레포에 커밋돼 있던 스킬을 목록으로 옮기기 (먼저 미리보기)
+```
+
 ### 대시보드
 
 첫 화면은 **현황** 탭 하나로 전체 상태를 봅니다. 목록은 바로 뜨고, 레포별 상태(git · 진단 · 의존성)는 몇 개씩 나눠 읽으며 채워집니다.
@@ -146,6 +170,7 @@ core/        순수 로직. CLI와 UI가 공유하는 유일한 진실
   apply        계획을 실제로 디스크에 쓰는 유일한 곳
   registry     이 기기의 기록(workspace.json) · 편입 명단(registry.json) · 양방향 핸드셰이크
   harness      kmjHarness 자신의 커밋·pull 상태 (명단·스킬을 다른 기기와 맞추기)
+  skills       스킬 목록(skills.json) · 주소로 추가 · 고정 커밋 받기 · 업데이트 확인
   deps         선언 ≠ 설치 감지
   versions     툴체인 버전 비교
   steps        "지금 뭘 눌러야 하는가" 계산 (nowTask — 대시보드와 list 공용)

@@ -15,6 +15,8 @@ process.env.KMJH_WORKSPACE = ws;
 process.env.KMJH_REGISTRY = path.join(ws, 'workspace.json');
 // 편입 명단(registry.json)도 마찬가지
 process.env.KMJH_ROSTER = path.join(ws, 'registry.json');
+// 스킬 목록 · 직접 만든 스킬 · 캐시도 임시 폴더로 (점으로 시작해 레포로 잡히지 않는다)
+process.env.KMJH_SKILLS = path.join(ws, '.harness', 'skills.json');
 export const readRosterFile = () => { try { return JSON.parse(fs.readFileSync(process.env.KMJH_ROSTER, 'utf8')).repos || {}; } catch { return {}; } };
 
 const REGISTRY = process.env.KMJH_REGISTRY;

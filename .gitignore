@@ -8,3 +8,5 @@ dist/
 workspace.json
 # 옛 형식에서 새 형식으로 바꿀 때 남기는 원본
 workspace.json*.bak
+# 받아 둔 스킬 (skills.json 의 고정 커밋) — 기기마다 받는다
+.cache/

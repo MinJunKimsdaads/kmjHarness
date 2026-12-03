@@ -181,7 +181,9 @@ export function findLink(ref, ws = readWorkspace()) {
   const key = normalizeRemote(ref) ?? normalizeRemote(`https://${ref}`);
   if (key) { const byKey = links.find((l) => l.key === key); if (byKey) return byKey; }
   if (/[\\/]/.test(ref) || ref === '.') return links.find((l) => samePath(l.dir, ref)) ?? null;
-  return null;
+  // GitHub 의 레포 이름 (폴더 이름이 다를 때). 하나만 맞을 때만.
+  const byRepoName = links.filter((l) => l.key.split('/').pop() === ref.toLowerCase());
+  return byRepoName.length === 1 ? byRepoName[0] : null;
 }
 
 export const readRepoConfig = (dir) => readJson(path.join(dir, 'kmjharness.json'));
