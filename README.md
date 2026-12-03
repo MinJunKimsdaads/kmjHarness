@@ -78,6 +78,18 @@ origin 원격이 없는 폴더는 연결할 수 없습니다.
 예전 버전(0.2 이하, 하네스와 같은 폴더의 레포를 자동으로 훑던 방식)의 `workspace.json` 은 처음 실행할 때 한 번 새 형식으로 바뀌고,
 원본은 `workspace.json.bak` 으로 남습니다.
 
+### 새 기기에서 처음 시작할 때
+
+```bash
+git clone https://github.com/MinJunKimsdaads/kmjHarness.git
+cd kmjHarness && npm link
+
+git clone https://github.com/MinJunKimsdaads/<프로젝트>.git   # 위치는 자유
+cd <프로젝트> && kmjh link                                    # 이 기기에 연결
+kmjh skills <프로젝트> --fetch                                # 선언된 스킬 받기 (스킬을 쓰는 프로젝트만)
+kmjh dashboard                                               # 편입 상태 확인 → '연결됨'이면 끝
+```
+
 ### 여러 기기에서 쓰기
 
 | 파일 | 위치 | 담는 것 | 커밋 |
@@ -91,6 +103,7 @@ origin 원격이 없는 폴더는 연결할 수 없습니다.
    kmjHarness 쪽을 잊으면 `kmjh list` 와 대시보드가 알려 줍니다.
 2. 기기 B에서 kmjHarness 를 pull 하면 편입된 프로젝트가 전부 보이고, 클론하지 않은 것은 **이 기기에 없음**으로 나옵니다.
 3. 프로젝트를 클론하고 그 폴더에서 `kmjh link` 하면 같은 레벨로 바로 이어집니다.
+4. 스킬은 커밋되지 않으므로 `kmjh skills <repo> --fetch` 로 이 기기에 받습니다.
 
 한쪽만 등록된 프로젝트(명단에만 있거나 `kmjharness.json` 에만 있음)에는 하네스를 적용하지 않고, 무엇을 pull 해야 하는지 알려 줍니다.
 
@@ -120,7 +133,7 @@ kmjh skills age-of-sail --migrate        # 레포에 커밋돼 있던 스킬을 
 
 ### 대시보드
 
-첫 화면은 **현황** 탭 하나로 전체 상태를 봅니다. 목록은 바로 뜨고, 레포별 상태(git · 진단 · 의존성)는 몇 개씩 나눠 읽으며 채워집니다.
+탭은 **현황** · **스킬** · **설명서** 셋이고, 첫 화면인 현황에서 전체 상태를 봅니다. 목록은 바로 뜨고, 레포별 상태(git · 진단 · 의존성)는 몇 개씩 나눠 읽으며 채워집니다.
 
 - **레포마다 한 줄** — 레벨 막대(L0~L4), 상태 점, **지금 할 일** 하나, 버튼 하나
 - **지금 할 일** — 막힘(머지 충돌 · 금지 의존성) → 먼저(설치 · 커밋 · 표준 재적용) → 다음 단계(한 레벨 올리기) → 완료. `kmjh list` 와 같은 계산(`core/steps.js` 의 `nowTask`)입니다
@@ -150,9 +163,30 @@ node cli/index.js doctor [repo] [--json]      # 진단 (쓰기 없음)
 node cli/index.js plan <repo> --to 2          # 무엇이 바뀔지 미리보기
 node cli/index.js promote <repo> --to 2 --apply
 node cli/index.js scan                        # kmjharness.json 이 있는 연결 레포를 편입 명단에 추가
-node cli/index.js exclude <repo>              # 이 기기에서 목록에서 빼기 (include 로 되돌림)
+node cli/index.js adopt <repo> --apply        # L0 으로 등록만 (파일은 건드리지 않음)
+node cli/index.js exclude <repo>              # 이 기기에서 목록에서 빼기 (연결은 유지)
+node cli/index.js include <repo>              # 뺀 폴더 다시 넣기
+node cli/index.js format-preview <repo>       # 포맷하면 무엇이 바뀌는지 먼저 보기 (쓰기 없음)
 node cli/index.js levels                      # 편입 레벨 설명
+node cli/index.js dashboard                   # 대시보드 실행
+
+# 스킬 — 하네스 쪽 목록
+node cli/index.js skill [list]                # skills.json + skills/ 의 스킬 목록
+node cli/index.js skill add <주소> [--profiles a,b] [--name x] [--commit sha] [--apply]
+node cli/index.js skill add <이름>            # skills/<이름>/ 에 직접 만든 스킬을 목록에 적기
+node cli/index.js skill check [이름]          # 원본에 새 버전이 있는지 (네트워크)
+node cli/index.js skill update <이름> [--commit sha]
+node cli/index.js skill profiles <이름> --profiles a,b   # 쓸 프로파일 (빼면 모든 프로파일)
+node cli/index.js skill remove <이름>
+
+# 스킬 — 프로젝트 쪽
+node cli/index.js skills <repo>                         # 그 프로젝트의 스킬 상태
+node cli/index.js skills <repo> --add a,b [--remove c] --apply
+node cli/index.js skills <repo> --fetch                 # 선언된 스킬을 이 기기에 받기
+node cli/index.js skills <repo> --migrate [--apply]     # 커밋돼 있던 스킬을 목록으로 옮기기
 ```
+
+전체 목록은 `kmjh help` 와 같습니다.
 
 `npm link` 하면 `kmjh` 로 줄여 쓸 수 있습니다.
 `npm run dashboard:watch` 는 `core/` 수정 시 서버를 자동 재시작합니다.
@@ -235,11 +269,13 @@ react-vite 규칙에 더해 "`rules/` 에서는 React·three·DOM 금지" 를 ES
 
 ```jsonc
 // 게임 레포의 kmjharness.json
-"layers": ["kmjHackNSlash/harness"]     // 워크스페이스(github2) 기준 경로
+"layers": ["kmjHackNSlash/harness"]                                  // 레포의 부모 폴더 기준 경로
+"layers": [{ "name": "hacknslash", "from": "../kmjHackNSlash/harness" }] // 또는 레포 폴더 기준 경로
 ```
 
 층 폴더에는 `AGENTS.fragment.md`(필수), `layer.json`(이름·버전), `toolchain.json`(이 층이 더하는 버전)을 둡니다.
-층은 하네스 표준에 없는 버전만 더할 수 있고, 위층 표준을 덮지 못합니다. 워크스페이스 밖을 가리키는 경로는 거부합니다.
+층은 하네스 표준에 없는 버전만 더할 수 있고, 위층 표준을 덮지 못합니다.
+어느 모양이든 **레포의 부모 폴더 밖**을 가리키는 경로는 거부합니다 — 그래서 층 레포는 프로젝트와 같은 폴더에 클론해 둡니다.
 
 **모노레포** — `pnpm-workspace.yaml`(또는 `package.json` 의 `workspaces`)이 있으면
 하위 패키지 의존성까지 합쳐서 프로파일 감지와 버전 비교를 합니다. 스크립트 계약은 맨 위 `package.json` 기준입니다.
@@ -262,8 +298,7 @@ react-vite 규칙에 더해 "`rules/` 에서는 React·three·DOM 금지" 를 ES
 ## 문서
 
 - [`docs/ci-migration.md`](docs/ci-migration.md) — 배포가 섞인 CI를 2-job으로 나누는 방법
-- [`docs/decisions/`](docs/decisions) — 왜 이렇게 정했는지 (ADR)
-- [`docs/learning/`](docs/learning) — AI 활용 학습 트랙
+- [`docs/branch-protection.md`](docs/branch-protection.md) — 알려 주는 것을 넘어 정말로 막고 싶을 때 (GitHub branch protection)
 
 ---
 
