@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>kmjHarness 대시보드</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
     --bg:#f7f6f3; --panel:#fff; --ink:#1f1d1a; --sub:#6f6a62; --faint:#9a968e; --line:#e6e2db; --soft:#f1eee8;
@@ -11,6 +12,7 @@
     --ok:#15803d; --okbg:#e8f5ec; --warn:#b45309; --warnbg:#fdf3e2; --err:#b91c1c; --errbg:#fdecec;
     --lv:#c2410c; --lvoff:#e4dfd6; --hover:#fbfaf8; --sel:#fff7ed; --drawer:#fffdf9; --nextbg:#fff1e8;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --hdr:#1f1d1a; --hdr-ink:#eceae6; --hdr-sub:#a5a19a; --hdr-line:#4a4741; --hdr-on:#f97316;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -18,18 +20,23 @@
       --accent:#f97316; --accent-ink:#1a1100; --accent-hover:#fb923c;
       --ok:#4ade80; --okbg:#173322; --warn:#fbbf24; --warnbg:#3a2e12; --err:#f87171; --errbg:#3d1c1c;
       --lv:#f97316; --lvoff:#3a3732; --hover:#242320; --sel:#2e2419; --drawer:#1c1b18; --nextbg:#3a2516;
+      --hdr:#0f0e0d; --hdr-line:#3a3732;
     }
   }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif; }
-  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
-  header h1 { font-size:16px; margin:0; }
-  .tabs { display:flex; gap:4px; margin-left:12px; }
-  .tabs button { border:0; background:none; padding:6px 12px; border-radius:6px; font:inherit; color:var(--sub); cursor:pointer; }
-  .tabs button.on { background:var(--soft); color:var(--ink); font-weight:600; }
+  /* 상단 바 — 지금 어느 기기에서 어떤 하네스 버전을 보고 있는지 늘 보인다 */
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; padding:0 24px; background:var(--hdr); color:var(--hdr-ink); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; padding:15px 0; color:#fff; }
+  .tabs { display:flex; gap:2px; align-self:stretch; }
+  .tabs button { border:0; border-bottom:3px solid transparent; background:none; padding:0 14px; min-height:44px; font:inherit; color:var(--hdr-sub); cursor:pointer; }
+  .tabs button:hover { color:#fff; }
+  .tabs button.on { color:#fff; font-weight:600; border-bottom-color:var(--hdr-on); }
   .spacer { flex:1; }
-  .ws { color:var(--sub); font-size:12px; font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .ws { color:var(--hdr-sub); font-size:12px; font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  header button.btn { background:transparent; color:var(--hdr-ink); border-color:var(--hdr-line); }
+  header button.btn:hover { background:rgba(255,255,255,.08); }
   button.btn { font:inherit; border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:6px; padding:6px 12px; cursor:pointer; white-space:nowrap; }
   button.btn:hover { background:var(--soft); }
   button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
@@ -49,23 +56,15 @@
   .skel { display:inline-block; height:10px; width:160px; border-radius:4px; background:var(--soft); animation:pulse 1.3s ease-in-out infinite; vertical-align:middle; }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
 
-  /* 레벨 카드 */
-  .levels { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-bottom:16px; }
-  .lvc { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:12.5px; }
-  .lvc .h { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
-  .lvc .id { font-weight:700; color:var(--accent); }
-  .lvc .nm { font-weight:600; }
-  .lvc .risk { margin-left:auto; font-size:11px; color:var(--sub); }
-  .lvc p { margin:0; color:var(--sub); line-height:1.45; }
-  .lvc.soon { opacity:.6; }
-  @media (max-width:900px) { .levels { grid-template-columns:repeat(2,1fr); } }
+  /* 하네스 알림 (명단·스킬을 커밋·pull 해야 할 때) */
+  .notice { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:11px 16px; margin-bottom:12px; border-radius:8px; background:var(--warnbg); color:var(--warn); border:1px solid color-mix(in srgb, var(--warn) 25%, transparent); }
+  .notice .t { flex:1 1 420px; min-width:0; }
+  .notice code { background:transparent; padding:0; color:inherit; word-break:break-all; }
 
-  /* 요약 */
-  .summary { display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
-  .chip { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px; min-width:150px; }
-  .chip b { display:block; font-size:22px; line-height:1.2; }
-  .chip span { color:var(--sub); font-size:12.5px; }
-  .chip.err b { color:var(--err); } .chip.ok b { color:var(--ok); } .chip.warn b { color:var(--warn); }
+  /* 걸러 보기 · 연결 버튼 */
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; margin-bottom:12px; }
+  .filters { display:flex; flex-wrap:wrap; gap:4px; }
+  .filters button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--bg); }
 
   /* 레포 표 — 레포마다 tbody 하나 (줄 + 펼침) */
   table.repos { width:100%; border-collapse:separate; border-spacing:0; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
@@ -98,6 +97,13 @@
   .tag.next { background:var(--nextbg); color:var(--accent); }
   .tag.done { background:var(--okbg); color:var(--ok); }
   .tag.more { background:var(--warnbg); color:var(--warn); font-weight:500; cursor:help; }
+  .tag.away { background:var(--soft); color:var(--sub); }
+  .tag.ok { background:var(--okbg); color:var(--ok); }
+  .tag.warn { background:var(--warnbg); color:var(--warn); }
+  .tag.err { background:var(--errbg); color:var(--err); }
+  tr.repo.away td { background:var(--hover); }
+  .sk { font-size:12.5px; color:var(--sub); }
+  .sk b { color:var(--warn); font-weight:600; }
   td.act { text-align:right; white-space:nowrap; }
   .loadtxt { color:var(--faint); font-size:12.5px; }
 
@@ -107,8 +113,6 @@
     header .ws { order:3; flex-basis:100%; }
     .tabs { margin-left:0; }
     main { padding:14px 12px 40px; }
-    .levels { grid-template-columns:1fr; }
-    .chip { min-width:0; flex:1 1 calc(50% - 12px); }
     table.repos, table.repos > tbody, table.repos > tbody > tr.drawer, table.repos > tbody > tr.drawer > td { display:block; width:100%; }
     table.repos > thead { display:none; }
     table.repos > tbody > tr.repo { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px 10px; align-items:center;
@@ -158,6 +162,44 @@
   table.tc td.v { font-family:var(--mono); font-size:11.5px; }
   .vs { font-size:11px; font-weight:600; }
   .vs.ok { color:var(--ok); } .vs.behind { color:var(--warn); } .vs.missing { color:var(--err); } .vs.ahead,.vs.extra,.vs.unknown { color:var(--faint); }
+
+  /* 펼침 아래 칸: 스킬 · 연결 정보 */
+  .dr .wide { grid-column:1 / -1; display:grid; grid-template-columns:1.3fr 1fr; gap:20px; border-top:1px solid var(--line); padding-top:14px; }
+  @media (max-width:820px) { .dr .wide { grid-template-columns:1fr; } }
+  .skl label { display:flex; gap:10px; align-items:center; min-height:40px; padding:4px 0; border-top:1px dashed var(--line); cursor:pointer; }
+  .skl label:first-of-type { border-top:0; }
+  .skl label.off { color:var(--sub); }
+  .skl input { width:16px; height:16px; accent-color:var(--accent); flex:none; }
+  .skl .t { flex:1; min-width:0; }
+  .kv { display:flex; gap:12px; padding:5px 0; border-top:1px dashed var(--line); font-size:12.5px; }
+  .kv:first-of-type { border-top:0; }
+  .kv > span:first-child { color:var(--sub); flex:0 0 88px; }
+  .kv > span:last-child { min-width:0; overflow-wrap:anywhere; }
+  .mono { font-family:var(--mono); font-size:12px; }
+  .meta.mono { overflow-wrap:anywhere; }
+
+  /* 스킬 탭 · 프로젝트 연결 */
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:16px; }
+  .panel h2 { font-size:15px; margin:0 0 4px; }
+  .panel > p.dim { margin:0 0 12px; font-size:12.5px; }
+  .formrow { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; flex:1 1 420px; min-width:0; }
+  .field label { font-size:12px; color:var(--sub); }
+  input.in { font:inherit; min-height:36px; padding:0 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); min-width:0; }
+  .pv { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px 24px; padding:14px 16px; margin-top:14px; background:var(--soft); border-radius:8px; }
+  .pv .k { font-size:12px; color:var(--sub); }
+  .profs { display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:12px; align-items:center; }
+  .profs label { display:flex; gap:6px; align-items:center; min-height:36px; cursor:pointer; }
+  .acts2 { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-top:12px; }
+  table.list { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  table.list th { text-align:left; font-size:12px; font-weight:600; color:var(--sub); padding:10px 14px; background:var(--soft); border-bottom:1px solid var(--line); white-space:nowrap; }
+  table.list td { padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.list tr:last-child td { border-bottom:0; }
+  .tblwrap { overflow-x:auto; border-radius:10px; }
+  .tblwrap table.list { min-width:760px; }
+  .cmdline { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .cmdline code { flex:1 1 320px; padding:10px 14px; background:var(--ink); color:var(--bg); border-radius:6px; font-size:12px; word-break:break-all; }
+  .back { display:inline-block; margin-bottom:10px; font-size:13px; }
 
   /* 제외한 폴더 */
   .excl { margin-top:12px; color:var(--sub); font-size:12.5px; }
@@ -227,6 +269,7 @@
   <h1>kmjHarness</h1>
   <div class="tabs" role="tablist">
     <button class="on" data-tab="board" role="tab">현황</button>
+    <button data-tab="skills" role="tab">스킬</button>
     <button data-tab="guide" role="tab">설명서</button>
   </div>
   <span class="spacer"></span>
@@ -236,13 +279,64 @@
 
 <main>
   <section id="board">
-    <div class="levels" id="levels"></div>
-    <div class="summary" id="summary"></div>
+    <div id="notices"></div>
+    <div class="toolbar">
+      <div class="filters" id="filters" role="group" aria-label="프로젝트 걸러 보기"></div>
+      <span class="spacer"></span>
+      <button class="btn primary" data-go="link">프로젝트 찾기 · 연결</button>
+    </div>
     <table class="repos" id="repos">
-      <thead><tr><th style="width:24%">레포</th><th style="width:16%">레벨</th><th style="width:6%">상태</th><th>지금 할 일</th><th style="width:14%"></th></tr></thead>
+      <thead><tr><th style="width:27%">프로젝트</th><th style="width:15%">레벨</th><th style="width:12%">스킬</th><th>지금 할 일</th><th style="width:13%"><span hidden>실행</span></th></tr></thead>
       <tbody class="msg"><tr><td colspan="5" class="loadtxt"><span class="spin"></span> 레포 목록을 읽는 중…</td></tr></tbody>
     </table>
     <div class="excl" id="excl"></div>
+  </section>
+
+  <section id="skills" hidden>
+    <div class="panel">
+      <h2>스킬 추가</h2>
+      <p class="dim">GitHub 에서 스킬 폴더의 주소를 붙여 넣으세요. 파일 본체는 넣지 않고 출처와 고정 버전만 skills.json 에 적습니다.</p>
+      <form class="formrow" id="skAddForm">
+        <div class="field"><label for="skUrl">스킬 폴더 주소</label>
+          <input id="skUrl" class="in mono" placeholder="https://github.com/<owner>/<repo>/tree/main/<스킬 폴더>" autocomplete="off"></div>
+        <button class="btn" type="submit" id="skRead">읽어 오기</button>
+      </form>
+      <div id="skPreview"></div>
+    </div>
+    <div class="toolbar">
+      <span class="dim" id="skSummary"></span>
+      <span class="spacer"></span>
+      <button class="btn" id="skCheck">업데이트 확인</button>
+    </div>
+    <div class="tblwrap"><table class="list" id="skTable">
+      <thead><tr><th style="width:26%">스킬</th><th>버전</th><th>라이선스</th><th>프로파일</th><th>쓰는 프로젝트</th><th>상태</th><th><span hidden>실행</span></th></tr></thead>
+      <tbody><tr><td colspan="7" class="loadtxt"><span class="spin"></span> 스킬 목록을 읽는 중…</td></tr></tbody>
+    </table></div>
+    <p class="dim" style="font-size:12.5px">남이 만든 스킬은 출처만 적고, 직접 만든 스킬은 kmjHarness 의 <code>skills/&lt;이름&gt;/</code> 에 파일째 둡니다. 프로젝트에 쓰려면 현황에서 프로젝트 줄을 펼쳐 고르세요.</p>
+  </section>
+
+  <section id="link" hidden>
+    <button class="link back" data-go="board">← 현황으로 돌아가기</button>
+    <div class="panel">
+      <h2>프로젝트 연결</h2>
+      <p class="dim">이 기기의 어느 폴더가 어느 프로젝트인지 알려 주는 단계예요. 프로젝트는 레포 주소(git origin)로 알아보므로 폴더 위치와 이름은 자유예요. 연결 정보는 이 기기에만 저장돼요.</p>
+      <h3 style="font-size:13px;margin:14px 0 6px">프로젝트 폴더에서 한 줄로</h3>
+      <div class="cmdline"><code>kmjh link</code><button class="btn" data-copy="kmjh link">복사</button></div>
+      <form class="formrow" id="lkPathForm" style="margin-top:14px">
+        <div class="field"><label for="lkPath">또는 폴더 경로로 바로 연결</label><input id="lkPath" class="in mono" autocomplete="off"></div>
+        <button class="btn" type="submit">연결</button>
+      </form>
+      <div id="lkPathMsg" class="f" style="margin-top:8px"></div>
+    </div>
+    <div class="panel">
+      <h2>폴더에서 찾기</h2>
+      <p class="dim">아래 폴더에서 두 단계 아래까지 git 레포를 찾습니다. 찾은 것을 자동으로 연결하지 않고, 고른 것만 연결해요.</p>
+      <form class="formrow" id="lkFindForm">
+        <div class="field"><label for="lkRoot">훑어볼 폴더</label><input id="lkRoot" class="in mono" autocomplete="off"></div>
+        <button class="btn" type="submit">찾기</button>
+      </form>
+      <div id="lkFound"></div>
+    </div>
   </section>
 
   <section id="guide" class="guide" hidden>
@@ -285,6 +379,12 @@ let LIST = [];              // /api/repos — 빠른 목록
 const DETAIL = {};          // name → /api/repo 결과 (또는 { error })
 let OPEN = null;            // 펼친 레포
 let SHOW_EXCL = false;
+let FILTER = 'all';         // 걸러 보기: all · todo · away · unmanaged
+let HARNESS = null;         // /api/harness — 하네스 자신의 git 상태와 알림
+let SKILLS = null;          // /api/skills — 하네스의 스킬 목록
+let UPDATES = null;         // /api/skills/check — 스킬 업데이트 확인 결과
+const REPO_SKILLS = {};     // name → /api/repo/skills (펼칠 때 읽는다 — git 을 부르므로 목록에서는 안 함)
+const SKILL_DRAFT = {};     // name → Set — 펼침에서 고르는 중인 스킬
 let GEN = 0;                // 새로고침 세대 — 이전 세대의 늦은 응답은 버린다
 
 // 진행 중인 요청 수를 세어 상단 바를 켜고 끈다
@@ -308,6 +408,8 @@ const BTN = { install:'설치', sync:'다시 적용', promote:'다음 단계', v
 const ORDER = { block:0, do:1, next:2, done:3 };
 const pmOf = (r) => (r.packageManager === 'none' ? 'npm' : r.packageManager);
 const shown = () => LIST.filter((r) => !r.excluded);
+// 상세를 읽을 수 있는 줄 (이 기기에 없거나 폴더가 사라진 줄은 상세가 없다)
+const loadable = () => shown().filter((r) => !r.notHere && !r.missing);
 const tbodyOf = (name) => [...document.querySelectorAll('#repos tbody[data-name]')].find((t) => t.dataset.name === name);
 
 // ── 불러오기 ─────────────────────────────────────────────────
@@ -319,17 +421,63 @@ async function load() {
     const [meta, list] = await Promise.all([META ? Promise.resolve(META) : req('/api/meta'), req('/api/repos')]);
     if (gen !== GEN) return;
     META = meta; LIST = list.repos;
-    $('#ws').textContent = `하네스 ${list.harnessRoot}`; $('#ws').title = list.harnessRoot;
+    paintHeader();
     for (const k of Object.keys(DETAIL)) delete DETAIL[k];
-    renderLevels(); renderAllRows(); renderSummary(); renderExcl();
+    for (const k of Object.keys(REPO_SKILLS)) delete REPO_SKILLS[k];
+    renderAllRows(); renderFilters(); renderExcl();
     if (!document.getElementById('docBody').innerHTML) renderGuide();
-    await fetchDetails(shown().map((r) => r.name), gen);
+    if (!$('#lkRoot').value) $('#lkRoot').value = META.findRoot || '';
+    loadHarness();
+    if (!$('#skills').hidden || SKILLS === null) loadSkills();
+    await fetchDetails(loadable().map((r) => r.name), gen);
     if (gen === GEN) sortRows();
   } catch (e) {
     $('#repos').querySelectorAll('tbody').forEach((t) => t.remove());
     $('#repos').insertAdjacentHTML('beforeend', `<tbody class="msg"><tr><td colspan="5" class="loadtxt">서버에 연결하지 못했습니다 — 터미널에서 대시보드가 실행 중인지 확인하세요. (${esc(e.message)})</td></tr></tbody>`);
   } finally {
     if (gen === GEN) btn.disabled = false;
+  }
+}
+
+// 상단 바: 하네스 버전 · 브랜치 (브랜치는 /api/harness 가 오면)
+function paintHeader() {
+  const h = HARNESS;
+  $('#ws').textContent = `v${META?.harnessVersion ?? '?'}${h?.branch ? ' · ' + h.branch : ''}`;
+  $('#ws').title = `하네스 ${META?.harnessRoot ?? ''}`;
+}
+
+// 하네스 자신의 상태 — 명단·스킬을 커밋하지 않았거나 원격보다 뒤처졌을 때 알린다. git 을 부르므로 목록과 따로.
+async function loadHarness() {
+  try { HARNESS = await req('/api/harness'); } catch { HARNESS = null; }
+  paintHeader();
+  $('#notices').innerHTML = (HARNESS?.notices || []).map((n, i) => `<div class="notice" role="status">
+    <span class="t"><strong>${esc(n.text.split(' — ')[0])}</strong>${n.text.includes(' — ') ? ' — ' + esc(n.text.split(' — ').slice(1).join(' — ')) : ''}<br><code>${esc(n.command)}</code></span>
+    <button class="btn sm" data-copy="${esc(n.command)}">명령 복사</button></div>`).join('');
+}
+
+// ── 걸러 보기 ────────────────────────────────────────────────
+const FILTERS = [
+  ['all', '전체', () => true],
+  ['todo', '할 일 있음', (r) => r.missing || ['block', 'do'].includes(DETAIL[r.name]?.nowTask?.kind)],
+  ['away', '이 기기에 없음', (r) => r.notHere],
+  ['unmanaged', '미편입', (r) => !r.notHere && !r.missing && r.level == null],
+];
+function renderFilters() {
+  const list = shown();
+  const pending = loadable().filter((r) => !DETAIL[r.name]).length;
+  $('#filters').innerHTML = FILTERS.map(([id, label, fn]) => {
+    const n = list.filter(fn).length;
+    const extra = id === 'todo' && pending ? ` <span class="dim">+확인 중 ${pending}</span>` : '';
+    return (id === 'all' || n || FILTER === id)
+      ? `<button class="btn" data-filter="${id}" aria-pressed="${FILTER === id}">${label} ${n}${extra}</button>` : '';
+  }).join('');
+  applyFilter();
+}
+function applyFilter() {
+  const fn = FILTERS.find(([id]) => id === FILTER)?.[2] ?? (() => true);
+  for (const t of document.querySelectorAll('#repos tbody[data-name]')) {
+    const r = LIST.find((x) => x.name === t.dataset.name);
+    t.hidden = !(r && fn(r));
   }
 }
 
@@ -341,7 +489,7 @@ async function fetchDetails(names, gen) {
       const name = queue.shift();
       try { const d = await getDetail(name); if (gen !== GEN) return; DETAIL[name] = d; syncListFrom(d); }
       catch (e) { if (gen !== GEN) return; DETAIL[name] = { error: e.message }; }
-      renderRow(name); renderSummary(); watchJob(name);
+      renderRow(name); renderFilters(); watchJob(name);
     }
   };
   await Promise.all([worker(), worker(), worker()]);
@@ -358,7 +506,7 @@ function syncListFrom(d) {
 async function refreshRepo(name) {
   try { const d = await getDetail(name); DETAIL[name] = d; syncListFrom(d); }
   catch (e) { DETAIL[name] = { error: e.message }; }
-  renderRow(name); renderSummary();
+  renderRow(name); renderFilters();
   watchJob(name);
 }
 
@@ -374,34 +522,14 @@ function watchJob(name) {
   }, 2000));
 }
 
-// ── 현황: 레벨 카드 · 요약 ───────────────────────────────────
-function renderLevels() {
-  $('#levels').innerHTML = META.levels.map((l) => `<div class="lvc ${l.implemented ? '' : 'soon'}">
-    <div class="h"><span class="id">L${l.id}</span><span class="nm">${esc(l.label ?? l.name)}</span><span class="risk">${esc(RISK_KO[l.risk] ?? l.risk)}</span></div>
-    <p>${esc(l.short ?? l.summary)}</p></div>`).join('');
-}
-
-function renderSummary() {
-  const list = shown();
-  const managed = list.filter((r) => r.level != null).length;
-  const loaded = list.filter((r) => DETAIL[r.name]?.nowTask);
-  const pending = list.length - loaded.length;
-  const count = (k) => loaded.filter((r) => DETAIL[r.name].nowTask.kind === k).length;
-  const n = (k) => (pending ? `${count(k)}<small class="dim" style="font-size:12px;font-weight:400"> +확인 중 ${pending}</small>` : count(k));
-  $('#summary').innerHTML = `
-    <div class="chip"><b>${managed} / ${list.length}</b><span>하네스 관리 중</span></div>
-    <div class="chip ok"><b>${n('done')}</b><span>할 일 없음</span></div>
-    <div class="chip warn"><b>${n('do')}</b><span>먼저 할 일 있음</span></div>
-    <div class="chip err"><b>${n('block')}</b><span>막힘 — 직접 손봐야 함</span></div>`;
-}
-
 // ── 현황: 표 ─────────────────────────────────────────────────
 function renderAllRows() {
   const table = $('#repos');
   table.querySelectorAll('tbody').forEach((t) => t.remove());
   const list = shown();
   if (!list.length) {
-    table.insertAdjacentHTML('beforeend', `<tbody class="msg"><tr><td colspan="5" class="loadtxt">${LIST.length ? '모든 폴더를 제외했습니다.' : '이 기기에 연결된 프로젝트가 없습니다. 프로젝트 폴더에서 kmjh link 를 실행하세요. 여러 개를 찾으려면 kmjh find <폴더>.'}</td></tr></tbody>`);
+    table.insertAdjacentHTML('beforeend', `<tbody class="msg"><tr><td colspan="5" class="loadtxt">${LIST.length ? '모든 프로젝트를 제외했습니다.'
+      : '이 기기에 연결된 프로젝트가 없습니다. <button class="link" data-go="link">프로젝트 찾기 · 연결</button> 에서 연결하거나, 프로젝트 폴더에서 <code>kmjh link</code> 를 실행하세요.'}</td></tr></tbody>`);
     return;
   }
   table.insertAdjacentHTML('beforeend', list.map((r) => `<tbody data-name="${esc(r.name)}">${rowHtml(r)}</tbody>`).join(''));
@@ -418,10 +546,17 @@ function renderRow(name) {
 
 // 모든 상세가 도착하면 한 번만 정렬한다 (도착할 때마다 줄이 움직이면 읽기 어렵다)
 function sortRows() {
-  const key = (name) => ORDER[DETAIL[name]?.nowTask?.kind] ?? 9;
+  // 폴더가 사라진 연결은 막힘처럼 위로, 이 기기에 없는 프로젝트는 맨 아래로
+  const key = (name) => {
+    const r = LIST.find((x) => x.name === name);
+    if (r?.missing) return 0.5;
+    if (r?.notHere) return 8;
+    return ORDER[DETAIL[name]?.nowTask?.kind] ?? 9;
+  };
   const bodies = [...document.querySelectorAll('#repos tbody[data-name]')];
   bodies.sort((a, b) => key(a.dataset.name) - key(b.dataset.name) || a.dataset.name.localeCompare(b.dataset.name));
   bodies.forEach((b) => $('#repos').appendChild(b));
+  applyFilter();
 }
 
 // "3시간 전" — core/time.js 와 같은 규칙
@@ -450,7 +585,37 @@ function levelBar(level) {
     <small>${level == null ? '미편입' : 'L' + level}</small></div>`;
 }
 
+// 스킬 칸: 선언된 스킬 수 · 이 기기에 받지 않은 것
+function skillCell(r) {
+  const list = r.skills || [];
+  if (r.notHere || r.missing) return '<span class="sk">—</span>';
+  if (!list.length) return '<span class="sk">없음</span>';
+  const missing = list.filter((x) => !x.installed || !x.upToDate).length;
+  return `<span class="sk" title="${esc(list.map((x) => x.name).join(', '))}">${list.length}개${missing ? ` · <b>${missing}개 받지 않음</b>` : ''}</span>`;
+}
+
+// 이 기기에 없는 프로젝트 · 폴더가 사라진 연결 — 상세가 없으므로 따로 그린다
+function placeholderRow(r) {
+  const short = (r.key || '').replace(/^https:\/\//, '');
+  if (r.notHere) {
+    const cmd = `git clone ${r.key}.git`;
+    return `<tr class="repo away" data-act="toggle">
+      <td><div class="name">${esc(r.name)}</div><div class="meta mono">${esc(short)}</div></td>
+      <td>${levelBar(null).replace('미편입', '—')}</td>
+      <td>${skillCell(r)}</td>
+      <td><div class="todo"><span class="tag away">이 기기에 없음</span>클론한 뒤 그 폴더에서 <code>kmjh link</code></div></td>
+      <td class="act"><button class="btn sm" data-copy="${esc(cmd)}" title="${esc(cmd)}">클론 명령 복사</button></td></tr>`;
+  }
+  return `<tr class="repo" data-act="toggle">
+    <td><div class="name">${esc(r.name)}</div><div class="meta mono">${esc(short)}</div></td>
+    <td>${levelBar(null).replace('미편입', '—')}</td>
+    <td>${skillCell(r)}</td>
+    <td><div class="todo"><span class="tag block">경로 없음</span><span title="${esc(r.dir)}">폴더를 옮겼다면 그 폴더에서 <code>kmjh link</code></span></div></td>
+    <td class="act"><button class="btn sm" data-act="unlink">연결 끊기</button></td></tr>`;
+}
+
 function rowHtml(r) {
+  if (r.notHere || r.missing) return placeholderRow(r);
   const d = DETAIL[r.name];
   const t = d?.nowTask;
   const running = d?.job?.status === 'running' || RUNNING.has(r.name);
@@ -458,19 +623,14 @@ function rowHtml(r) {
   if (d?.branch) meta.push(esc(d.branch) + syncBadges(d.git));
   if (running) meta.push(`<span class="running">${d?.job?.script === 'install' ? '설치' : '실행'} 중</span>`);
 
-  let status, todo, act = '';
+  let todo, act = '';
   if (!d) {
-    status = '<span class="st none"><span class="spin" style="width:9px;height:9px"></span></span>';
-    todo = '<span class="skel"></span>';
+    todo = '<span class="spin" style="width:9px;height:9px;color:var(--faint)"></span> <span class="skel"></span>';
   } else if (d.error) {
-    status = '<span class="st none">?</span>';
     todo = `<span class="loadtxt">상태를 읽지 못했습니다 — ${esc(d.error)}</span>`;
     act = `<button class="btn sm" data-act="retry">다시 시도</button>`;
   } else {
     const more = d.otherIssues || [];
-    // 할 일이 없어도 경고가 남아 있으면 ✓ 대신 주황 점으로 (경고는 막지는 않음)
-    const [cls, mark] = t.kind === 'done' && more.length ? DOT.do : DOT[t.kind];
-    status = `<span class="st ${cls}" title="${esc(TAG[t.kind][1])}">${mark}</span>`;
     const moreTag = more.length
       ? `<span class="tag more" title="${esc(more.map((o) => o.title).join('\n'))} — 줄을 펼치면 자세히">+경고 ${more.length}</span>`
       : '';
@@ -482,7 +642,7 @@ function rowHtml(r) {
   const main = `<tr class="repo ${OPEN === r.name ? 'sel' : ''}" data-act="toggle">
     <td><div class="name">${esc(r.name)}</div><div class="meta">${meta.join(' · ')}</div></td>
     <td>${levelBar(r.level)}</td>
-    <td>${status}</td>
+    <td>${skillCell(r)}</td>
     <td>${todo}</td>
     <td class="act">${act}</td></tr>`;
   return main + (OPEN === r.name ? drawerHtml(r, d) : '');
@@ -536,7 +696,56 @@ function drawerHtml(r, d) {
         <span class="dim" style="font-size:12px">파일 단위로 보기: <code>kmjh plan ${esc(r.name)}</code></span>
       </div>
     </div>
+    <div class="wide">${skillsBlock(r, d)}${linkBlock(r, d)}</div>
   </div></td></tr>`;
+}
+
+// 펼침 — 스킬. 하네스 목록의 스킬을 체크해 고른다. 레포에 커밋된 스킬은 먼저 '옮기기'.
+const SK_STATE = (x) => x.committed ? ['warn', '레포에 커밋됨'] : !x.known ? ['err', '하네스 목록에 없음']
+  : !x.installed ? ['warn', '이 기기에 없음'] : !x.upToDate ? ['warn', '버전 다름'] : ['ok', '받음'];
+function skillsBlock(r, d) {
+  const head = '<div><h3>스킬</h3>';
+  if ((d.level ?? -1) < 1) return `${head}<div class="dim" style="font-size:12.5px">스킬은 L1 부터 씁니다. 먼저 레벨을 올리세요.</div></div>`;
+  const rs = REPO_SKILLS[r.name];
+  if (!rs || !SKILLS) return `${head}<div class="loadtxt"><span class="spin"></span> 스킬 상태를 읽는 중…</div></div>`;
+  if (rs.error) return `${head}<div class="loadtxt">스킬 상태를 읽지 못했습니다 — ${esc(rs.error)}</div></div>`;
+  const byName = Object.fromEntries(rs.skills.map((x) => [x.name, x]));
+  const declared = new Set(rs.skills.filter((x) => x.declared).map((x) => x.name));
+  const draft = SKILL_DRAFT[r.name] ?? declared;
+  const changed = draft.size !== declared.size || [...draft].some((n) => !declared.has(n));
+  const movable = rs.skills.filter((x) => x.committed && x.known);
+  const toFetch = rs.skills.filter((x) => x.declared && x.known && !x.committed && (!x.installed || !x.upToDate));
+  const rows = SKILLS.skills.map((sk) => {
+    const st = byName[sk.name];
+    const fits = !sk.profiles || sk.profiles.includes(r.profile);
+    const [cls, label] = st ? SK_STATE(st) : [null, null];
+    const locked = st?.committed;
+    return `<label class="${fits ? '' : 'off'}"><input type="checkbox" data-skill="${esc(sk.name)}" ${draft.has(sk.name) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+      <span class="t"><strong>${esc(sk.name)}</strong><br><span class="f">${esc(sk.source === 'local' ? '직접 만든 스킬' : (sk.license ?? ''))}${fits ? '' : ' · 이 프로파일용 아님'}</span></span>
+      ${label ? `<span class="tag ${cls}">${label}</span>` : ''}</label>`;
+  }).join('');
+  return `${head}
+    ${movable.length ? `<div class="notes" style="margin:0 0 10px">레포에 커밋된 스킬 ${movable.length}개(${movable.map((x) => esc(x.name)).join(', ')})를 하네스 목록으로 옮길 수 있어요.
+      <button class="btn sm" data-act="migrate" style="margin-left:6px">옮기기 미리보기</button></div>` : ''}
+    <div class="skl">${rows || '<div class="dim">하네스에 스킬이 없습니다. 스킬 탭에서 추가하세요.</div>'}</div>
+    <div class="acts2">
+      <button class="btn sm ${changed ? 'primary' : ''}" data-act="skills-apply" ${changed ? '' : 'disabled'}>선택 적용</button>
+      ${toFetch.length ? `<button class="btn sm" data-act="skills-fetch">이 기기에 받기 (${toFetch.length})</button>` : ''}
+      <span class="f">받은 스킬 폴더는 커밋하지 않고, kmjharness.json 과 .gitignore 만 바뀝니다.</span>
+    </div></div>`;
+}
+
+// 펼침 — 연결 정보. 핸드셰이크는 양쪽을 따로 보여 준다 (한쪽만 되면 적용이 막힌다).
+const HS_SIDES = { linked: [1, 1], stale: [1, 1], 'orphan-repo': [1, 0], 'orphan-ws': [0, 1], unmanaged: [0, 0] };
+function linkBlock(r, d) {
+  const [proj, roster] = HS_SIDES[d.handshake?.state] ?? [0, 0];
+  const side = (on, yes, no) => `<span class="tag ${on ? 'ok' : 'warn'}">${on ? yes : no}</span>`;
+  return `<div><h3>연결 정보</h3>
+    <div class="kv"><span>레포 주소</span><span class="mono">${esc((r.key || '').replace(/^https:\/\//, ''))}</span></div>
+    <div class="kv"><span>이 기기의 경로</span><span class="mono">${esc(r.dir || '')}</span></div>
+    <div class="kv"><span>프로파일</span><span>${esc(r.profile)}${r.addons?.length ? ' + ' + esc(r.addons.join(', ')) : ''}</span></div>
+    <div class="kv"><span>핸드셰이크</span><span>${side(proj, '프로젝트 쪽 있음', '프로젝트 쪽 없음')} ${side(roster, '하네스 명단 있음', '하네스 명단 없음')}</span></div>
+    <div class="acts2"><button class="btn sm" data-act="unlink" title="이 기기의 연결만 지웁니다. 레포 파일과 하네스 명단은 그대로입니다.">이 기기에서 연결 끊기</button></div></div>`;
 }
 
 // ── 제외한 폴더 ─────────────────────────────────────────────
@@ -553,7 +762,7 @@ async function setExcluded(name, excluded) {
   const r = LIST.find((x) => x.name === name);
   if (r) r.excluded = excluded;
   if (excluded && OPEN === name) OPEN = null;
-  renderAllRows(); renderSummary(); renderExcl(); sortRows();
+  renderAllRows(); renderFilters(); renderExcl(); sortRows();
   if (!excluded && !DETAIL[name]) { await fetchDetails([name], GEN); sortRows(); }
 }
 
@@ -566,9 +775,12 @@ $('#repos').addEventListener('click', (e) => {
   const act = el.dataset.act;
   if (act === 'toggle') {
     if (e.target.closest('tr.drawer')) return;
+    const r = LIST.find((x) => x.name === name);
+    if (r?.notHere || r?.missing) return;
     const prev = OPEN; OPEN = OPEN === name ? null : name;
     if (prev && prev !== name) renderRow(prev);
     renderRow(name);
+    if (OPEN === name) loadRepoSkills(name);
     return;
   }
   e.stopPropagation();
@@ -576,7 +788,123 @@ $('#repos').addEventListener('click', (e) => {
   else if (act === 'verify') openFlow(name, 'verify');
   else if (act === 'exclude') setExcluded(name, true);
   else if (act === 'retry') { delete DETAIL[name]; renderRow(name); refreshRepo(name); }
+  else if (act === 'unlink') unlink(name);
+  else if (act === 'skills-apply') applySkills(name);
+  else if (act === 'skills-fetch') fetchSkills(name);
+  else if (act === 'migrate') openMigrate(name);
 });
+// 펼침의 스킬 체크 — 고르는 중인 값은 SKILL_DRAFT 에 두고, 줄을 다시 그려도 유지한다
+$('#repos').addEventListener('change', (e) => {
+  const box = e.target.closest('input[data-skill]');
+  const body = e.target.closest('tbody[data-name]');
+  if (!box || !body) return;
+  const name = body.dataset.name;
+  const rs = REPO_SKILLS[name];
+  const draft = SKILL_DRAFT[name] ??= new Set((rs?.skills || []).filter((x) => x.declared).map((x) => x.name));
+  if (box.checked) draft.add(box.dataset.skill); else draft.delete(box.dataset.skill);
+  renderRow(name);
+});
+
+// 어디서든: 명령 복사 · 화면 이동 · 걸러 보기
+document.addEventListener('click', async (e) => {
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    e.stopPropagation();
+    const text = cp.dataset.copy;
+    try { await navigator.clipboard.writeText(text); flash(cp, '복사됨'); }
+    catch { window.prompt('복사해서 쓰세요', text); }
+    return;
+  }
+  const go = e.target.closest('[data-go]');
+  if (go) { e.preventDefault(); show(go.dataset.go); return; }
+  const f = e.target.closest('[data-filter]');
+  if (f) { FILTER = f.dataset.filter; renderFilters(); }
+});
+function flash(btn, text) {
+  const old = btn.textContent; btn.textContent = text; btn.disabled = true;
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1200);
+}
+
+// ── 펼침의 동작 ─────────────────────────────────────────────
+async function loadRepoSkills(name, force = false) {
+  if (!force && REPO_SKILLS[name]) return;
+  if ((DETAIL[name]?.level ?? LIST.find((x) => x.name === name)?.level ?? -1) < 1) return;
+  try {
+    const [rs] = await Promise.all([req(`/api/repo/skills?name=${encodeURIComponent(name)}`), SKILLS ? null : loadSkills()]);
+    REPO_SKILLS[name] = rs;
+  } catch (e) { REPO_SKILLS[name] = { error: e.message }; }
+  if (OPEN === name) renderRow(name);
+}
+
+// 스킬 변경 뒤 — 목록의 스킬 칸과 펼침을 함께 새로 그린다
+async function afterSkills(name) {
+  delete SKILL_DRAFT[name];
+  try { LIST = (await req('/api/repos')).repos; } catch { /* 목록은 다음 새로고침에 */ }
+  await loadRepoSkills(name, true);
+  renderRow(name); renderFilters(); loadHarness();
+  if (!$('#skills').hidden) loadSkills();
+}
+
+async function applySkills(name) {
+  const draft = SKILL_DRAFT[name];
+  if (!draft) return;
+  try { await post('/api/repo/skills', { name, skills: [...draft] }); }
+  catch (e) { alert(`스킬을 적용하지 못했습니다 — ${e.message}`); return; }
+  await afterSkills(name);
+}
+
+async function fetchSkills(name) {
+  try {
+    const r = await post('/api/repo/skills/fetch', { name });
+    if (r.skipped?.length) alert(r.skipped.map((x) => `${x.name}: ${x.why}`).join('\n'));
+  } catch (e) { alert(`스킬을 받지 못했습니다 — ${e.message}`); return; }
+  await afterSkills(name);
+}
+
+async function unlink(name) {
+  if (!confirm(`${name} 의 연결을 이 기기에서 끊을까요?\n\n레포 파일과 하네스 명단은 그대로입니다. 편입된 프로젝트라면 '이 기기에 없음'으로 보입니다.`)) return;
+  try { await post('/api/unlink', { name }); } catch (e) { alert(`연결을 끊지 못했습니다 — ${e.message}`); return; }
+  if (OPEN === name) OPEN = null;
+  load();
+}
+
+// 레포에 커밋된 스킬 옮기기 — 미리보기(비교) → [옮기기]
+async function openMigrate(name) {
+  const movable = (REPO_SKILLS[name]?.skills || []).filter((x) => x.committed && x.known);
+  if (!movable.length) return;
+  FLOW = { name, mode: 'migrate' };
+  const flow = FLOW;
+  $('#dT').textContent = `${name} — 커밋된 스킬을 하네스 목록으로`;
+  $('#dS').textContent = '목록의 고정 버전과 비교합니다. 같으면 커밋에서 빼고(git rm --cached) 받은 버전을 놓습니다. 작업 폴더의 스킬은 계속 쓸 수 있습니다.';
+  $('#dBody').innerHTML = '<div class="loadtxt"><span class="spin"></span> 고정 버전을 받아 비교하는 중…</div>';
+  $('#dLog').innerHTML = ''; $('#dRun').hidden = true;
+  const go = $('#dGo'); go.hidden = false; go.disabled = true; go.textContent = '옮기기';
+  setNote('');
+  dlg.showModal();
+  const results = [];
+  for (const x of movable) {
+    try { results.push(await post('/api/repo/skills/migrate', { name, skill: x.name, apply: false })); }
+    catch (e) { results.push({ name: x.name, error: e.message }); }
+  }
+  if (FLOW !== flow) return;
+  const ok = results.filter((r) => !r.error && !r.blocked);
+  $('#dBody').innerHTML = `<ul class="files">${results.map((r) => `<li><div class="row"><span class="k ${r.error || r.blocked ? 'd' : 'c'}">${r.error || r.blocked ? '멈춤' : '같음'}</span>
+    <span class="p">${esc(r.name)}</span><span class="n dim">${r.error ? esc(r.error)
+      : r.blocked ? esc(r.blocked) : `.claude/skills/${esc(r.folder)}/ · 파일 ${r.files}개${r.eolOnly?.length ? ` · 줄바꿈만 다른 파일 ${r.eolOnly.length}개(${esc(r.eolOnly.join(', '))}) — 원본의 줄바꿈으로 바뀝니다` : ''}`}</span></div>
+    ${r.blocked ? `<pre>${esc([...r.differ.map((f) => '다름      ' + f), ...r.onlyRepo.map((f) => '레포에만  ' + f), ...r.onlyUpstream.map((f) => '원본에만  ' + f)].join('\n'))}</pre>` : ''}</li>`).join('')}</ul>
+    <div class="f" style="margin-top:8px">옮긴 뒤 바뀌는 것: 스킬 폴더의 삭제(스테이지됨) · .gitignore · kmjharness.json — git status 로 확인하고 커밋하세요.</div>`;
+  if (!ok.length) { setNote('옮길 수 있는 스킬이 없습니다', 'warn'); return; }
+  go.disabled = false;
+  go.onclick = async () => {
+    go.disabled = true; go.innerHTML = '<span class="spin"></span> 옮기는 중';
+    try { for (const r of ok) await post('/api/repo/skills/migrate', { name, skill: r.name, apply: true }); }
+    catch (e) { setNote(`옮기지 못했습니다 — ${e.message}`, 'err'); go.textContent = '옮기기'; return; }
+    go.hidden = true;
+    setNote(`${ok.length}개를 옮겼습니다 — git status 로 확인한 뒤 커밋하세요`, 'ok');
+    await afterSkills(name);
+    refreshRepo(name);
+  };
+}
 $('#excl').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -584,11 +912,16 @@ $('#excl').addEventListener('click', (e) => {
   if (el.dataset.act === 'include') setExcluded(el.dataset.name, false);
 });
 $('#refresh').addEventListener('click', load);
-document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  $('#board').hidden = b.dataset.tab !== 'board';
-  $('#guide').hidden = b.dataset.tab !== 'guide';
-}));
+// 화면 전환. 'link'(프로젝트 연결)는 탭이 아니라 현황에서 들어가는 화면이라 현황 탭을 켠 채로 둔다.
+function show(view) {
+  const tab = view === 'link' ? 'board' : view;
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === tab));
+  for (const id of ['board', 'skills', 'link', 'guide']) $('#' + id).hidden = id !== view;
+  if (view === 'skills') loadSkills();
+  if (view === 'link') $('#lkPath').focus();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
 
 // ── 적용 흐름: 미리보기 → [적용하고 확인] → 적용 · 설치 · 검증 ────────
 const dlg = $('#dlg');
@@ -767,6 +1100,150 @@ async function runJob(flow, script) {
   }
   return ok;
 }
+
+// ── 스킬 탭 ──────────────────────────────────────────────────
+const PROFILES = ['react-vite', 'next', 'static', 'game', 'node-service', 'data'];
+let PREVIEW = null;
+
+async function loadSkills() {
+  try { SKILLS = await req('/api/skills'); }
+  catch (e) { $('#skTable tbody').innerHTML = `<tr><td colspan="7" class="loadtxt">스킬 목록을 읽지 못했습니다 — ${esc(e.message)}</td></tr>`; return; }
+  renderSkills();
+  if (OPEN) renderRow(OPEN);
+}
+
+function renderSkills() {
+  const list = SKILLS?.skills || [];
+  const upd = Object.fromEntries((UPDATES || []).map((u) => [u.name, u]));
+  $('#skSummary').textContent = `스킬 ${list.length}개${UPDATES ? '' : ' · 업데이트는 아직 확인하지 않음'}`;
+  $('#skTable tbody').innerHTML = list.length ? list.map((sk) => {
+    const u = upd[sk.name];
+    const state = sk.source === 'local' ? (sk.listed ? ['away', '내 스킬'] : ['warn', '목록에 없음'])
+      : u?.error ? ['err', '확인 못 함'] : u?.outdated ? ['warn', '업데이트 있음'] : u ? ['ok', '최신'] : ['away', '확인 전'];
+    const act = sk.source === 'local' && !sk.listed ? `<button class="btn sm" data-sk-list="${esc(sk.name)}">목록에 적기</button>`
+      : u?.outdated ? `<button class="btn sm" data-sk-update="${esc(sk.name)}" title="${esc(`${sk.commit.slice(0, 7)} → ${u.latest.slice(0, 7)}`)}">${esc(u.latest.slice(0, 7))} 로 올리기</button>` : '';
+    const src = sk.source === 'local' ? `kmjHarness/${esc(sk.path)} · 파일째 보관`
+      : `${esc(sk.repo.replace(/^https:\/\//, ''))}${sk.path ? '/' + esc(sk.path) : ''}`;
+    return `<tr><td><div class="name">${esc(sk.name)}</div><div class="meta mono" title="${esc(sk.description || '')}">${src}</div></td>
+      <td class="mono">${sk.commit ? esc(sk.commit.slice(0, 7)) : '—'}</td>
+      <td class="meta">${esc(sk.license ?? '—')}</td>
+      <td class="meta">${sk.profiles ? sk.profiles.map(esc).join(' · ') : '모든 프로파일'}</td>
+      <td class="meta" title="${esc(sk.usedBy.join(', '))}">${sk.usedBy.length}개</td>
+      <td><span class="tag ${state[0]}" ${u?.error ? `title="${esc(u.error)}"` : ''}>${state[1]}</span></td>
+      <td class="act">${act}</td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="loadtxt">아직 스킬이 없습니다. 위에서 주소로 추가하세요.</td></tr>';
+}
+
+$('#skAddForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = $('#skUrl').value.trim();
+  if (!url) return;
+  const btn = $('#skRead'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 읽는 중';
+  $('#skPreview').innerHTML = '';
+  try { PREVIEW = await post('/api/skills/preview', { url }); }
+  catch (err) { $('#skPreview').innerHTML = `<div class="notes err">${esc(err.message)}</div>`; PREVIEW = null; return; }
+  finally { btn.disabled = false; btn.textContent = '읽어 오기'; }
+  const p = PREVIEW;
+  const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`);
+  $('#skPreview').innerHTML = `<div class="pv">
+      <div><div class="k">이름 (SKILL.md)</div><strong>${esc(p.name)}</strong></div>
+      <div><div class="k">출처 레포</div><span class="mono">${esc(p.repo.replace(/^https:\/\//, ''))}</span></div>
+      <div><div class="k">하위 경로</div><span class="mono">${esc(p.path || '(레포 루트)')}</span></div>
+      <div><div class="k">고정할 버전</div><span class="mono">${esc(p.commit.slice(0, 7))}</span> <span class="dim">(${esc(p.ref)})</span></div>
+      <div><div class="k">라이선스 (LICENSE)</div>${p.license === '확인 필요' ? '<span class="tag warn">확인 필요</span>' : esc(p.license)}</div>
+      <div><div class="k">용량</div>${kb(p.bytes)} · 파일 ${p.files}개</div>
+    </div>
+    ${p.description ? `<p class="dim" style="font-size:12.5px;margin:10px 0 0">${esc(p.description)}</p>` : ''}
+    <fieldset class="profs" style="border:0;padding:0;margin:12px 0 0"><legend class="f" style="padding:0;margin-bottom:4px">이 스킬을 쓸 프로파일 (하나도 고르지 않으면 모든 프로파일)</legend>
+      ${PROFILES.map((x) => `<label><input type="checkbox" name="prof" value="${x}" ${['react-vite', 'next', 'static'].includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}
+    </fieldset>
+    <div class="acts2">
+      ${p.exists ? `<span class="notes" style="margin:0">이미 같은 이름이 있습니다 — 버전을 바꾸려면 목록에서 업데이트하세요</span>`
+        : `<button class="btn primary" id="skAdd">skills.json 에 추가</button><span class="f">파일 본체는 넣지 않고 출처와 버전만 적어요. 커밋은 직접 해요.</span>`}
+    </div>`;
+});
+$('#skPreview').addEventListener('click', async (e) => {
+  if (e.target.id !== 'skAdd' || !PREVIEW) return;
+  const profiles = [...document.querySelectorAll('#skPreview input[name=prof]:checked')].map((x) => x.value);
+  e.target.disabled = true;
+  try { await post('/api/skills/add', { url: $('#skUrl').value.trim(), commit: PREVIEW.commit, profiles }); }
+  catch (err) { alert(`추가하지 못했습니다 — ${err.message}`); e.target.disabled = false; return; }
+  $('#skPreview').innerHTML = `<div class="notes" style="background:var(--okbg);color:var(--ok)">${esc(PREVIEW.name)} 을(를) 추가했습니다. kmjHarness 를 커밋·push 해야 다른 기기에서도 보입니다.</div>`;
+  $('#skUrl').value = ''; PREVIEW = null;
+  await loadSkills(); loadHarness();
+});
+$('#skCheck').addEventListener('click', async (e) => {
+  const btn = e.currentTarget; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 확인 중';
+  try { UPDATES = (await post('/api/skills/check', {})).updates; }
+  catch (err) { alert(`확인하지 못했습니다 — ${err.message}`); }
+  finally { btn.disabled = false; btn.textContent = '업데이트 확인'; }
+  renderSkills();
+});
+$('#skTable').addEventListener('click', async (e) => {
+  const up = e.target.closest('[data-sk-update]'), li = e.target.closest('[data-sk-list]');
+  if (!up && !li) return;
+  const btn = up || li; btn.disabled = true;
+  try {
+    if (up) { const name = up.dataset.skUpdate; await post('/api/skills/update', { name, commit: UPDATES.find((u) => u.name === name)?.latest }); UPDATES = UPDATES.map((u) => (u.name === name ? { ...u, outdated: false, commit: u.latest } : u)); }
+    else await post('/api/skills/add', { local: li.dataset.skList });
+  } catch (err) { alert(err.message); btn.disabled = false; return; }
+  await loadSkills(); loadHarness();
+});
+
+// ── 프로젝트 연결 ────────────────────────────────────────────
+$('#lkPathForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = $('#lkPath').value.trim();
+  if (!p) return;
+  const msg = $('#lkPathMsg');
+  try {
+    const r = await post('/api/link', { path: p });
+    msg.innerHTML = `<span class="tag ok">${r.already ? '이미 연결됨' : '연결함'}</span> ${esc(r.name)} <span class="mono dim">${esc(r.key.replace(/^https:\/\//, ''))}</span>`;
+    $('#lkPath').value = '';
+    load();
+  } catch (err) { msg.innerHTML = `<span class="tag err">연결 못 함</span> ${esc(err.message)}`; }
+});
+let FOUND = [];
+$('#lkFindForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const root = $('#lkRoot').value.trim();
+  if (!root) return;
+  $('#lkFound').innerHTML = '<div class="loadtxt" style="margin-top:12px"><span class="spin"></span> 찾는 중…</div>';
+  try { FOUND = (await post('/api/find', { root })).found; }
+  catch (err) { $('#lkFound').innerHTML = `<div class="notes err">${esc(err.message)}</div>`; return; }
+  renderFound();
+});
+function renderFound() {
+  const roster = new Set(LIST.filter((r) => r.notHere || r.level != null).map((r) => r.key));
+  const row = (f, i) => {
+    const can = f.key && !f.linked && !f.linkedElsewhere;
+    const state = f.linked ? ['ok', '연결됨'] : !f.key ? ['err', '연결 불가'] : f.linkedElsewhere ? ['warn', '다른 폴더로 연결됨'] : roster.has(f.key) ? ['ok', '명단에 있음'] : ['away', '명단에 없음'];
+    const note = f.linked ? '이미 이 기기에 연결돼 있어요' : !f.key ? (f.remote ? '알 수 없는 원격 주소예요' : 'origin 원격이 없어요. remote 를 먼저 추가하세요')
+      : f.linkedElsewhere ? `${f.linkedElsewhere} 로 연결돼 있어요` : roster.has(f.key) ? '편입된 프로젝트예요. 연결하면 레벨이 바로 보여요' : '미편입으로 표시돼요. 편입은 현황에서 따로 해요';
+    return `<tr><td style="width:44px"><input type="checkbox" data-found="${i}" aria-label="${esc(f.name)} 선택" ${can ? (roster.has(f.key) ? 'checked' : '') : 'disabled'}></td>
+      <td><div class="name">${esc(f.name)}</div><div class="meta mono">${esc(f.dir)}</div></td>
+      <td><span class="tag ${state[0]}">${state[1]}</span></td><td class="meta">${esc(note)}</td></tr>`;
+  };
+  $('#lkFound').innerHTML = FOUND.length ? `<div class="tblwrap" style="margin-top:14px"><table class="list" style="min-width:640px">
+      <thead><tr><th></th><th>찾은 git 레포 ${FOUND.length}개</th><th>상태</th><th>연결하면</th></tr></thead>
+      <tbody>${FOUND.map(row).join('')}</tbody></table></div>
+    ${FOUND.some((f) => f.key && !f.linked && !f.linkedElsewhere)
+      ? '<div class="acts2"><button class="btn primary" id="lkLinkSel">선택한 레포 연결</button><span class="f">고른 것만 연결해요.</span></div>'
+      : '<div class="f" style="margin-top:10px">새로 연결할 수 있는 레포가 없습니다.</div>'}`
+    : '<div class="dim" style="margin-top:12px">git 레포를 찾지 못했습니다.</div>';
+}
+$('#lkFound').addEventListener('click', async (e) => {
+  if (e.target.id !== 'lkLinkSel') return;
+  const picked = [...document.querySelectorAll('#lkFound input[data-found]:checked')].map((x) => FOUND[Number(x.dataset.found)]);
+  if (!picked.length) return;
+  e.target.disabled = true;
+  const errors = [];
+  for (const f of picked) { try { await post('/api/link', { path: f.dir }); } catch (err) { errors.push(`${f.name}: ${err.message}`); } }
+  if (errors.length) alert(errors.join('\n'));
+  await load();
+  FOUND = (await post('/api/find', { root: $('#lkRoot').value.trim() }).catch(() => ({ found: FOUND }))).found;
+  renderFound();
+});
 
 // ── 설명서 ───────────────────────────────────────────────────
 // 표준 버전 표 — toolchain.json 에서 그대로 만든다. 코드를 고치면 문서도 같이 바뀐다.

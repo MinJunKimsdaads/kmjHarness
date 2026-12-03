@@ -14,7 +14,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { harnessRoot, toolchain } from '../core/paths.js';
+import { harnessRoot, legacyWorkspaceRoot, toolchain } from '../core/paths.js';
+import { linkRepo, unlinkRepo, findRepos } from '../core/link.js';
 import { scanWorkspace, scanRepoAsync, quickScanWorkspace, listRepoNames } from '../core/scan.js';
 import { findLink, notHere } from '../core/registry.js';
 import { harnessStateAsync, harnessNotices } from '../core/harness.js';
@@ -157,7 +158,8 @@ async function handle(req, res, port) {
 
   // toolchain.json 을 그대로 내려보낸다 — 설명서의 '표준 버전' 표가 여기서 만들어진다.
   if (url.pathname === '/api/meta') {
-    return json(res, 200, { harnessRoot, harnessVersion: harnessVersion(), levels: LEVELS, toolchain: toolchain() });
+    // findRoot: '폴더에서 찾기'의 기본값 (옛 방식의 워크스페이스 = 하네스의 부모 폴더)
+    return json(res, 200, { harnessRoot, findRoot: legacyWorkspaceRoot, harnessVersion: harnessVersion(), levels: LEVELS, toolchain: toolchain() });
   }
 
   // 예전 대시보드용 (모든 레포를 한 번에 — 느리다). 하위 호환을 위해 남겨 둔다.
@@ -214,6 +216,25 @@ async function handle(req, res, port) {
     const why = applyBlocker(repo);
     if (why) throw new HttpError(409, why);
     return json(res, 200, applyPlan(repo, planLevel(repo, level)));
+  }
+
+  // ── 프로젝트 연결 ──
+  // 폴더 아래 git 레포 찾기 (쓰기 없음). 찾은 것을 자동으로 연결하지 않는다.
+  if (url.pathname === '/api/find' && req.method === 'POST') {
+    const { root, depth = 2 } = await readBody(req);
+    if (typeof root !== 'string' || !root.trim()) throw new HttpError(400, '찾을 폴더가 필요합니다');
+    if (!Number.isInteger(depth) || depth < 0 || depth > 5) throw new HttpError(400, 'depth 는 0~5');
+    return json(res, 200, { root, depth, found: findRepos(root.trim(), { depth }) });
+  }
+  if (url.pathname === '/api/link' && req.method === 'POST') {
+    const { path: p } = await readBody(req);
+    if (typeof p !== 'string' || !p.trim()) throw new HttpError(400, '연결할 폴더 경로가 필요합니다');
+    return json(res, 200, linkRepo(p.trim()));
+  }
+  if (url.pathname === '/api/unlink' && req.method === 'POST') {
+    const { name } = await readBody(req);
+    if (typeof name !== 'string' || !findLink(name)) throw new HttpError(404, '연결된 레포가 아닙니다');
+    return json(res, 200, unlinkRepo(name));
   }
 
   // ── 스킬 ──
@@ -282,7 +303,7 @@ export function startServer(port = 4321, { quiet = false } = {}) {
     handle(req, res, server.address().port).catch((e) => {
       if (e instanceof HttpError) return json(res, e.status, { error: e.message });
       if (e?.code === 'APPLY_BLOCKED') return json(res, 409, { error: e.message });
-      if (e?.code === 'SKILL_ERROR') return json(res, 400, { error: e.message });
+      if (e?.code === 'SKILL_ERROR' || e?.code === 'LINK_ERROR') return json(res, 400, { error: e.message });
       // 내부 오류의 스택은 터미널에만 남기고, 브라우저에는 메시지만 보낸다
       console.error(e);
       json(res, 500, { error: `서버 오류 — ${e?.message || e}` });
