@@ -1,5 +1,5 @@
 // GitHub(추적 브랜치)과의 차이: ↑ push 안 된 커밋 · ↓ 뒤처진 커밋. 진짜 git 과 로컬 bare 원격으로 확인한다.
-import { ws, write, git } from './helpers.js';
+import { ws, write, git, linkDir, stableScan } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -32,6 +32,8 @@ write('down/a.txt', 'local edit\n');
 git('detached', 'checkout', '-q', '--detach');
 write('noup/a.txt', '0\n'); git('noup', 'init', '-q'); git('noup', 'add', '-A'); git('noup', 'commit', '-qm', 'x');   // 원격 없음
 write('plain/a.txt', 'x\n');                                 // git 아님
+// git clone 으로 만든 폴더는 write 를 거치지 않으므로 직접 연결한다
+for (const n of ['up', 'down', 'same', 'detached']) linkDir(n);
 
 test('ahead/behind 와 추적 브랜치, 마지막 fetch 시각', () => {
   const up = scanRepo('up').git;
@@ -52,7 +54,7 @@ test('추적 브랜치 없음 · 분리된 HEAD · git 아님 → null', () => {
 });
 
 test('비동기 스캔(대시보드 서버)도 같은 값', async () => {
-  for (const name of ['up', 'down', 'same', 'noup', 'detached', 'plain']) assert.deepEqual(await scanRepoAsync(name), scanRepo(name), name);
+  for (const name of ['up', 'down', 'same', 'noup', 'detached', 'plain']) assert.deepEqual(stableScan(await scanRepoAsync(name)), stableScan(scanRepo(name)), name);
 });
 
 test('nowTask: 뒤처지면 pull 먼저 (미커밋이 있으면 stash/커밋 안내), 버튼 없음', () => {
@@ -118,6 +120,7 @@ test('kmjh list 는 브랜치 옆에 ↑N · ↓N 을 보여 준다', () => {
 test('push 로 갱신된 원격 정보도 "마지막 확인" 으로 친다 · 오래되면 확인 필요', () => {
   // up 레포: push 해서 추적 ref 가 방금 바뀜 (FETCH_HEAD 는 없음)
   git('', 'clone', '-q', '.remotes/origin.git', 'pushed');
+  linkDir('pushed');
   write('pushed/c.txt', '1\n'); git('pushed', 'add', '-A'); git('pushed', 'commit', '-qm', 'p'); git('pushed', 'push', '-q');
   const g = scanRepo('pushed').git;
   assert.deepEqual([g.ahead, g.behind, g.remoteStale], [0, 0, false]);

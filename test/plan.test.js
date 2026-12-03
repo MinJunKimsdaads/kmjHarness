@@ -50,7 +50,7 @@ test('바깥 층 조각은 관리 블록 끝에 붙고, 선언은 보존된다',
   assert.deepEqual(plan.warnings.filter((w) => w.includes('바깥 층')), []);
 });
 
-test('층 경로: 두 가지 모양, 워크스페이스 밖 거부, 조각 없음', () => {
+test('층 경로: 두 가지 모양, 레포의 부모 폴더 밖 거부, 조각 없음', () => {
   const repo = fakeRepo('g3', { config: { layers: [
     'kmjHackNSlash/harness',
     { name: 'hns', from: '../kmjHackNSlash/harness' },
@@ -60,7 +60,7 @@ test('층 경로: 두 가지 모양, 워크스페이스 밖 거부, 조각 없�
   const r = resolveLayers(repo);
   assert.equal(r[0].ok, true); assert.equal(r[0].name, 'hacknslash'); assert.equal(r[0].version, '0.2.0');
   assert.equal(r[1].ok, true); assert.equal(r[1].name, 'hns');
-  assert.equal(r[2].ok, false); assert.match(r[2].problem, /워크스페이스 밖/);
+  assert.equal(r[2].ok, false); assert.match(r[2].problem, /부모 폴더 밖/);
   assert.equal(r[3].ok, false); assert.match(r[3].problem, /AGENTS\.fragment\.md/);
   const plan = planLevel(repo, 1);
   assert.equal(plan.warnings.filter((w) => w.includes('바깥 층')).length, 2);

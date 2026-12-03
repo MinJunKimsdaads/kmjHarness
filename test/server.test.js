@@ -1,4 +1,4 @@
-import { ws, write, mergeConflictRepo } from './helpers.js';
+import { ws, write, mergeConflictRepo, resetWorkspace, keyOf } from './helpers.js';
 import { TOP_LEVEL } from '../core/levels.js';
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { once } from 'node:events';
 import { startServer } from '../server/index.js';
-import { writeWorkspace, readWorkspace, harnessVersion } from '../core/registry.js';
+import { harnessVersion, setExcluded, excludedNames } from '../core/registry.js';
 
 // 레포 셋: L3 로 편입된 레포 · 편입 안 된 npm 레포 · 데이터 폴더(제외) · 병합 중인 레포
 write('adopted/package.json', { name: 'adopted', scripts: { verify: 'node -e 0' } });
@@ -20,7 +20,8 @@ mergeConflictRepo('merging');
 // 워크스페이스 바깥에 실제로 있는 폴더 — '../이름' 으로 빠져나가려는 시도용
 const outside = path.basename(fs.mkdtempSync(path.join(path.dirname(ws), 'kmjh-outside-')));
 process.on('exit', () => fs.rmSync(path.join(path.dirname(ws), outside), { recursive: true, force: true }));
-writeWorkspace({ repos: { adopted: { profile: 'node-service', level: 3 } }, exclude: ['data1'] });
+resetWorkspace({ repos: { [keyOf('adopted')]: { profile: 'node-service', level: 3 } } });
+setExcluded('data1', true);
 
 let server, port;
 before(async () => {
@@ -84,7 +85,7 @@ test('/api/repo 는 진단 · nowTask · 순서를 주고, 순서의 "지금" �
   assert.equal(merging.git.inMerge, true);
 });
 
-test('레포 이름으로 워크스페이스를 빠져나갈 수 없다', async () => {
+test('레포 이름으로 연결되지 않은 폴더를 가리킬 수 없다', async () => {
   assert.equal((await get('/api/repo?name=nope')).status, 404);
   assert.ok(fs.existsSync(path.join(ws, '..', outside)));
   for (const name of [`../${outside}`, `..%2F${outside}`, '..', '.']) {
@@ -107,7 +108,7 @@ test('/api/exclude 로 넣고 뺄 수 있다', async () => {
   assert.equal((await get('/api/repos')).body.repos.find((x) => x.name === 'fresh').excluded, true);
   r = await post('/api/exclude', { name: 'fresh', excluded: false });
   assert.deepEqual(r.body.exclude, ['data1']);
-  assert.deepEqual(readWorkspace().exclude, ['data1']);
+  assert.deepEqual(excludedNames(), ['data1']);
   assert.equal((await post('/api/exclude', { name: 'nope', excluded: true })).status, 404);
   assert.equal((await post('/api/exclude', { name: 'fresh' })).status, 400);
 });
@@ -161,7 +162,7 @@ test('다른 사이트에서 온 요청(CSRF · DNS 리바인딩)은 거부한�
   assert.equal((await get('/api/repos', { headers: { host: `evil.example:${port}` } })).status, 403);
   assert.equal((await get('/api/repo?name=fresh', { headers: { host: 'localhost:1' } })).status, 403);
   assert.ok(!fs.existsSync(path.join(ws, 'fresh', 'kmjharness.json')), '거부된 요청은 아무것도 쓰지 않는다');
-  assert.deepEqual(readWorkspace().exclude, ['data1']);
+  assert.deepEqual(excludedNames(), ['data1']);
   // 자기 자신은 통과 (127.0.0.1 · localhost 둘 다)
   assert.equal((await get('/api/repos', { headers: { host: `localhost:${port}` } })).status, 200);
   assert.equal((await post('/api/plan', { repo: 'fresh', level: 0 }, { headers: { origin: `http://127.0.0.1:${port}` } })).status, 200);

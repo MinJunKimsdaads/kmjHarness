@@ -1,4 +1,4 @@
-import { ws, write, git, mergeConflictRepo } from './helpers.js';
+import { ws, write, git, mergeConflictRepo, linkDir, stableScan } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -57,7 +57,7 @@ test('체리픽 도중도 inMerge', () => {
 
 test('깨끗한 레포는 inMerge 아님, 비동기 스캔은 동기와 같은 결과', async () => {
   for (const name of ['clean', 'resolved', 'conflicted']) {
-    assert.deepEqual(await scanRepoAsync(name), scanRepo(name));
+    assert.deepEqual(stableScan(await scanRepoAsync(name)), stableScan(scanRepo(name)));
   }
   assert.equal(scanRepo('clean').git.inMerge, false);
   assert.equal(scanRepo('clean').git.operation, null);
@@ -81,17 +81,11 @@ test('kmjh promote --apply 도 병합 중이면 거부하고 0 이 아닌 값으
 });
 
 test('바깥 레포 안에 든 git 아닌 폴더는 바깥의 git 상태를 물려받지 않는다', () => {
-  // 워크스페이스 자체를 병합 중인 git 레포로 만들 수는 없으니, 병합 중인 레포 안의 하위 폴더를 워크스페이스로 쓰는
-  // 별도 프로세스로 확인한다
+  // 병합 중인 레포 안의 하위 폴더를 따로 연결해 확인한다 (연결 방식이라 어디든 연결할 수 있다)
   mergeConflictRepo('outer');
   write('outer/inner/notes.txt', 'x\n');
-  const code = `
-    const { scanRepo } = await import(${JSON.stringify(new URL('../core/scan.js', import.meta.url).href)});
-    console.log(JSON.stringify(scanRepo('inner')));`;
-  const p = spawnSync(process.execPath, ['--input-type=module', '-e', code],
-    { env: { ...process.env, KMJH_WORKSPACE: path.join(ws, 'outer') }, encoding: 'utf8' });
-  assert.equal(p.status, 0, p.stderr);
-  const r = JSON.parse(p.stdout);
+  linkDir('outer/inner');
+  const r = scanRepo('inner');
   assert.equal(r.isGitRepo, false);
   assert.equal(r.branch, null);
   assert.equal(r.git.inMerge, false);

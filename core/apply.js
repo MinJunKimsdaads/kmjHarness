@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { harnessRoot } from './paths.js';
 import { readWorkspace, writeWorkspace, harnessVersion } from './registry.js';
 import { managedBlock } from './markers.js';
 
@@ -75,16 +77,87 @@ export function applyPlan(repo, plan) {
     written.push('.kmjharness/manifest.json');
   }
 
-  // 하네스 측 레지스트리 갱신 (핸드셰이크 반대편)
+  // 하네스 측 레지스트리 갱신 (핸드셰이크 반대편). 키는 레포 주소다.
+  const key = repo.key;
   const ws = readWorkspace();
   ws.harnessVersion = harnessVersion();
   ws.repos = ws.repos || {};
-  ws.repos[repo.name] = {
-    profile: repo.profile ?? repo.detectedProfile,
-    addons: repo.detectedAddons,
-    level: plan.toLevel,
-    lastSync: new Date().toISOString(),
-  };
+  if (key) {
+    ws.repos[key] = {
+      profile: repo.profile ?? repo.detectedProfile,
+      addons: repo.detectedAddons,
+      level: plan.toLevel,
+      lastSync: new Date().toISOString(),
+    };
+  }
   writeWorkspace(ws);
-  return { written, removed, registered: repo.name, level: plan.toLevel };
+
+  // L1 이상이면 이 기기의 하네스 위치를 레포에 알려 준다 (커밋되지 않는 파일)
+  const local = plan.toLevel >= 1 ? writeLocalLink(repo.dir) : null;
+  return { written, removed, registered: repo.name, level: plan.toLevel, local };
+}
+
+// ── 이 기기에만 남는 파일 ────────────────────────────────────
+// .claude/settings.local.json 의 permissions.additionalDirectories 에 이 기기의 하네스 절대 경로를 넣는다.
+// 기기마다 값이 달라 커밋하면 안 되므로, 그 레포의 .git/info/exclude 에 이 파일을 적어 git 이 보지 않게 한다.
+// (.gitignore 를 고치면 레포에 커밋할 변경이 생긴다 — 연결은 레포를 바꾸지 않아야 한다)
+export const LOCAL_SETTINGS = '.claude/settings.local.json';
+
+const readJsonStrict = (p) => {
+  if (!fs.existsSync(p)) return {};
+  try {
+    const v = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+};
+
+function gitExcludePath(dir) {
+  // 자기 .git 이 없는 폴더에서 git 에 물으면 바깥 레포의 exclude 를 고치게 된다
+  if (!fs.existsSync(path.join(dir, '.git'))) return null;
+  try {
+    const rel = execFileSync('git', ['--no-optional-locks', '-C', dir, 'rev-parse', '--git-path', 'info/exclude'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return rel ? path.resolve(dir, rel) : null;
+  } catch { return null; }
+}
+
+function ensureGitExclude(dir, line) {
+  const file = gitExcludePath(dir);
+  if (!file) return false;
+  const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (cur.split(/\r?\n/).some((l) => l.trim() === line)) return true;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n', 'utf8');
+  return true;
+}
+
+// 반환: { path, changed, ignored } 또는 { error } (settings.local.json 이 JSON 이 아니면 건드리지 않는다)
+export function writeLocalLink(dir, harness = harnessRoot) {
+  const file = path.join(dir, LOCAL_SETTINGS);
+  const cur = readJsonStrict(file);
+  if (cur === null) return { path: LOCAL_SETTINGS, error: `${LOCAL_SETTINGS} 가 올바른 JSON 이 아니라 건드리지 않았습니다` };
+  const dirs = Array.isArray(cur.permissions?.additionalDirectories) ? cur.permissions.additionalDirectories : [];
+  const ignored = ensureGitExclude(dir, `/${LOCAL_SETTINGS}`);
+  if (dirs.includes(harness)) return { path: LOCAL_SETTINGS, changed: false, ignored };
+  const next = { ...cur, permissions: { ...(cur.permissions || {}), additionalDirectories: [...dirs, harness] } };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return { path: LOCAL_SETTINGS, changed: true, ignored };
+}
+
+// 연결을 끊을 때 — 이 하네스의 경로만 뺀다. 다른 설정은 그대로 두고, 남는 게 없으면 파일을 지운다.
+export function removeLocalLink(dir, harness = harnessRoot) {
+  const file = path.join(dir, LOCAL_SETTINGS);
+  if (!fs.existsSync(file)) return { path: LOCAL_SETTINGS, changed: false };
+  const cur = readJsonStrict(file);
+  if (cur === null) return { path: LOCAL_SETTINGS, error: `${LOCAL_SETTINGS} 가 올바른 JSON 이 아니라 건드리지 않았습니다` };
+  const dirs = cur.permissions?.additionalDirectories;
+  if (!Array.isArray(dirs) || !dirs.includes(harness)) return { path: LOCAL_SETTINGS, changed: false };
+  const next = structuredClone(cur);
+  next.permissions.additionalDirectories = dirs.filter((d) => d !== harness);
+  if (!next.permissions.additionalDirectories.length) delete next.permissions.additionalDirectories;
+  if (!Object.keys(next.permissions).length) delete next.permissions;
+  if (!Object.keys(next).length) fs.rmSync(file, { force: true });
+  else fs.writeFileSync(file, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return { path: LOCAL_SETTINGS, changed: true };
 }

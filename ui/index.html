@@ -319,7 +319,7 @@ async function load() {
     const [meta, list] = await Promise.all([META ? Promise.resolve(META) : req('/api/meta'), req('/api/repos')]);
     if (gen !== GEN) return;
     META = meta; LIST = list.repos;
-    $('#ws').textContent = list.workspaceRoot; $('#ws').title = list.workspaceRoot;
+    $('#ws').textContent = `하네스 ${list.harnessRoot}`; $('#ws').title = list.harnessRoot;
     for (const k of Object.keys(DETAIL)) delete DETAIL[k];
     renderLevels(); renderAllRows(); renderSummary(); renderExcl();
     if (!document.getElementById('docBody').innerHTML) renderGuide();
@@ -401,7 +401,7 @@ function renderAllRows() {
   table.querySelectorAll('tbody').forEach((t) => t.remove());
   const list = shown();
   if (!list.length) {
-    table.insertAdjacentHTML('beforeend', `<tbody class="msg"><tr><td colspan="5" class="loadtxt">${LIST.length ? '모든 폴더를 제외했습니다.' : '워크스페이스에 레포가 없습니다. kmjHarness 를 관리할 레포들과 같은 폴더에 두세요.'}</td></tr></tbody>`);
+    table.insertAdjacentHTML('beforeend', `<tbody class="msg"><tr><td colspan="5" class="loadtxt">${LIST.length ? '모든 폴더를 제외했습니다.' : '이 기기에 연결된 프로젝트가 없습니다. 프로젝트 폴더에서 kmjh link 를 실행하세요. 여러 개를 찾으려면 kmjh find <폴더>.'}</td></tr></tbody>`);
     return;
   }
   table.insertAdjacentHTML('beforeend', list.map((r) => `<tbody data-name="${esc(r.name)}">${rowHtml(r)}</tbody>`).join(''));
@@ -813,7 +813,9 @@ function stdTables() {
 
 const COMMANDS = [
   ['kmjh list', '레포 목록 · 편입 상태 · 지금 할 일을 표로 출력', 'kmjh list'],
-  ['kmjh scan', '형제 폴더를 훑어 레지스트리(workspace.json) 재생성. 클론 직후 한 번', 'kmjh scan'],
+  ['kmjh link', '지금 폴더를 이 기기의 프로젝트로 연결. 레포 주소로 알아보므로 폴더 위치·이름은 자유', 'kmjh link'],
+  ['kmjh find', '폴더 아래의 git 레포를 찾아 보여 줌. 연결은 고른 것만 kmjh link 로', 'kmjh find <폴더>'],
+  ['kmjh scan', '연결된 레포들의 kmjharness.json 으로 하네스 쪽 기록(workspace.json) 재생성', 'kmjh scan'],
   ['kmjh doctor [repo]', '진단만. 아무것도 쓰지 않음. --json 으로 기계가 읽을 형태', 'kmjh doctor age-of-sail\nkmjh doctor --json'],
   ['kmjh plan <repo> --to N', '레벨 N으로 갔을 때 무엇이 바뀌는지 미리보기', 'kmjh plan flight-plan-3D --to 1'],
   ['kmjh promote <repo> --to N --apply', '실제로 적용. --apply 없으면 미리보기만', 'kmjh promote flight-plan-3D --to 1 --apply'],
@@ -900,7 +902,7 @@ function renderGuide() {
     <h3 id="d-own">파일 소유권</h3>
     <ul>
       <li><strong>관리(managed)</strong> — <code>.kmjharness/*</code>, <code>kmjh-verify.yml</code>, <code>.editorconfig</code>. 항상 덮어씁니다. 해시를 남겨 손으로 고치면 drift로 잡아냅니다.</li>
-      <li><strong>병합(merged)</strong> — <code>package.json</code>의 scripts·devDependencies, <code>.claude/settings.json</code>. 항목 단위로 병합하고 나머지는 보존합니다.</li>
+      <li><strong>병합(merged)</strong> — <code>package.json</code>의 scripts·devDependencies. 항목 단위로 병합하고 나머지는 보존합니다. <code>.claude/settings.local.json</code>은 이 기기의 하네스 위치만 적고 커밋하지 않습니다.</li>
       <li><strong>시드(seeded)</strong> — <code>AGENTS.md</code>의 마커 바깥, <code>README.md</code>, 루트 <code>eslint.config.js</code>. 없으면 만들고 있으면 건드리지 않습니다.</li>
       <li><strong>절대 안 건드림</strong> — 레포의 <code>ci.yml</code>, 소스 코드, 기존 스크립트.</li>
     </ul>
@@ -922,7 +924,7 @@ function renderGuide() {
       <li><strong>버튼이 없습니다</strong> — '막힘'(머지 충돌 · 금지 의존성)이거나 '먼저 커밋'처럼 사람이 할 일이거나, 다음 레벨이 아직 구현되지 않은 경우입니다.</li>
       <li><strong>적용했는데 verify가 실패합니다</strong> — 설치가 실패하지 않았는지 먼저 보세요. 그 외에는 원래 있던 문제가 이제 드러난 것입니다.</li>
       <li><strong>하네스와 상관없거나 지금은 손대지 않을 폴더가 목록에 보입니다</strong> — 줄을 펼쳐 <strong>[이 폴더 제외]</strong>를 누르세요. 표 아래 '제외한 폴더'에서 다시 넣을 수 있습니다.</li>
-      <li><strong>레포 목록이 비어 있습니다</strong> — 이 레포가 관리 대상들과 같은 폴더에 있어야 합니다. 부모 폴더를 워크스페이스로 봅니다.</li>
+      <li><strong>레포 목록이 비어 있습니다</strong> — 이 기기에 연결된 프로젝트가 없습니다. 프로젝트 폴더에서 <code>kmjh link</code>를 실행하세요. 폴더 위치는 자유입니다.</li>
     </ul>`;
 }
 

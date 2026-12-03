@@ -1,12 +1,12 @@
-// 워크스페이스(github2)를 스캔해 각 레포의 사실을 수집한다. 쓰기 없음.
+// 이 기기에 연결된 레포(workspace.json 의 links)를 읽어 각 레포의 사실을 수집한다. 쓰기 없음.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { workspaceRoot, harnessRoot, readJson } from './paths.js';
+import { readJson } from './paths.js';
 import { detectProfile, detectAddons, detectPackageManager, collectDeps } from './detect.js';
 import { profileExists } from './profiles.js';
-import { readWorkspace, readRepoConfig, handshake, excludedNames } from './registry.js';
+import { readWorkspace, readRepoConfig, handshake, listLinks, findLink } from './registry.js';
 
 // git 에 묻는 것들. 동기(CLI)와 비동기(대시보드 서버) 두 방식이 같은 목록을 쓰고,
 // 결과 해석은 아래 classifyStatus 하나가 맡는다.
@@ -153,13 +153,14 @@ function classifyStatus(dir, facts) {
 }
 
 // git 을 부르지 않는 빠른 부분 — 파일 몇 개만 읽는다. 대시보드 첫 화면(/api/repos)이 이것만 쓴다.
-function baseRepo(name, ws = readWorkspace()) {
-  const dir = path.join(workspaceRoot, name);
+// link 는 registry.listLinks() 의 한 항목 { key, name, dir, excluded }.
+function baseRepo(link, ws = readWorkspace()) {
+  const { name, dir, key } = link;
   const files = fs.readdirSync(dir);
   const pkg = readJson(path.join(dir, 'package.json'));
   const hasHtml = files.some((f) => f.endsWith('.html'));
   const hasDataOnly = !pkg && !hasHtml;
-  const cfg = readRepoConfig(name);
+  const cfg = readRepoConfig(dir);
 
   // 모노레포면 하위 패키지 의존성까지 합쳐서 판정한다. 아니면 루트 package.json 그대로.
   const { deps, monorepo, packages } = collectDeps(dir, pkg);
@@ -169,18 +170,31 @@ function baseRepo(name, ws = readWorkspace()) {
   const profile = cfg?.profile && profileExists(cfg.profile) ? cfg.profile : detectedProfile;
 
   return {
-    name, dir, files, pkg, cfg, deps, monorepo, packages, detectedProfile, profile,
+    name, key, dir, files, pkg, cfg, deps, monorepo, packages, detectedProfile, profile,
     isGitRepo: files.includes('.git'),
-    excluded: excludedNames(ws).includes(name),
-    handshake: handshake(name, cfg, ws),
+    excluded: link.excluded,
+    handshake: handshake(key, cfg, ws),
+  };
+}
+
+// 연결은 남아 있는데 폴더가 사라진 경우 (옮겼거나 지웠다). 다시 kmjh link 하면 된다.
+function missingRepo(link) {
+  return {
+    name: link.name, key: link.key, dir: link.dir, missing: true,
+    level: null, profile: null, detectedProfile: null, addons: [], packageManager: null,
+    hasPackageJson: false, isGitRepo: false, monorepo: false, excluded: link.excluded,
+    handshake: { state: 'missing', label: '경로를 찾을 수 없음' },
   };
 }
 
 // 대시보드 목록용 요약. git · 진단 · 의존성 설치 상태는 없다 (그건 레포 하나씩 따로 읽는다).
-export function quickRepo(name, ws = readWorkspace()) {
-  const b = baseRepo(name, ws);
+export function quickRepo(link, ws = readWorkspace()) {
+  if (link.missing) return missingRepo(link);
+  const b = baseRepo(link, ws);
   return {
-    name,
+    name: b.name,
+    key: b.key,
+    dir: b.dir,
     level: b.cfg?.level ?? null,
     profile: b.profile,
     detectedProfile: b.detectedProfile,
@@ -198,7 +212,7 @@ function buildRepo(b, facts) {
   const { dir, files, pkg, cfg, deps, monorepo, packages, detectedProfile, profile, isGitRepo, excluded } = b;
   const gitState = classifyStatus(dir, facts);
   return {
-    name: b.name, dir,
+    name: b.name, key: b.key, dir,
     isGitRepo,
     remote: facts.remote,
     branch: facts.branch,
@@ -227,32 +241,44 @@ function buildRepo(b, facts) {
 // (.git 은 폴더일 수도, 워크트리·서브모듈처럼 파일일 수도 있다)
 const NO_GIT = Object.fromEntries(Object.keys(GIT_QUERIES).map((k) => [k, null]));
 
-export function scanRepo(name) {
-  const b = baseRepo(name);
+// 이름 · 레포 주소 · 경로 중 무엇이든 받는다. 연결되지 않은 레포면 오류.
+function linkOf(ref) {
+  const link = typeof ref === 'object' && ref ? ref : findLink(ref);
+  if (!link) throw new RepoNotFoundError(`연결된 레포가 아닙니다: ${ref}`);
+  if (link.missing) throw new RepoNotFoundError(`연결된 경로를 찾을 수 없습니다: ${link.dir} — 폴더를 옮겼다면 그 폴더에서 kmjh link 를 다시 실행하세요`);
+  return link;
+}
+
+export class RepoNotFoundError extends Error {
+  constructor(message) { super(message); this.code = 'REPO_NOT_FOUND'; }
+}
+
+export function scanRepo(ref) {
+  const b = baseRepo(linkOf(ref));
   return buildRepo(b, b.isGitRepo ? gitFacts(b.dir) : NO_GIT);
 }
 
 // 대시보드 서버용 — 결과는 scanRepo 와 같고, git 을 비동기로 부른다.
-export async function scanRepoAsync(name) {
-  const b = baseRepo(name);
+export async function scanRepoAsync(ref) {
+  const b = baseRepo(linkOf(ref));
   return buildRepo(b, b.isGitRepo ? await gitFactsAsync(b.dir) : NO_GIT);
 }
 
-// 워크스페이스의 레포 폴더 이름들. 하네스 자신과 숨김 폴더, node_modules 는 뺀다.
+// 이 기기에 연결된 레포 이름들 (경로가 사라진 것은 뺀다).
 export function listRepoNames() {
-  const harnessName = path.basename(harnessRoot);
-  return fs.readdirSync(workspaceRoot, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== harnessName && e.name !== 'node_modules')
-    .map((e) => e.name)
-    .sort();
+  return listLinks().filter((l) => !l.missing).map((l) => l.name);
 }
 
-// 제외한 폴더도 포함해 모두 돌려준다 (각 레포의 excluded 로 구분). 숨길지는 호출하는 쪽이 정한다.
+// 경로가 살아 있는 연결 전부 (제외한 것 포함 — 각 레포의 excluded 로 구분). 숨길지는 호출하는 쪽이 정한다.
 export function scanWorkspace() {
-  return listRepoNames().map(scanRepo);
+  return listLinks().filter((l) => !l.missing).map((l) => scanRepo(l));
 }
 
+// 목록용. 경로가 사라진 연결도 missing: true 로 함께 준다.
 export function quickScanWorkspace() {
   const ws = readWorkspace();
-  return listRepoNames().map((n) => quickRepo(n, ws));
+  return listLinks(ws).map((l) => quickRepo(l, ws));
 }
+
+// 경로가 사라진 연결들 (CLI 목록 끝에 알린다)
+export const missingLinks = () => listLinks().filter((l) => l.missing);

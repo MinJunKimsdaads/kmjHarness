@@ -2,7 +2,7 @@
 // 규칙마다 sinceLevel이 있어, 레포의 현재 레벨보다 높은 규칙은 '예고(info)'로만 표시된다.
 import path from 'node:path';
 import fs from 'node:fs';
-import { toolchain, exists, readJson } from './paths.js';
+import { toolchain, exists, readJson, harnessRoot } from './paths.js';
 import { hashManaged } from './apply.js';
 import { managedBlock } from './markers.js';
 import { hasStep, usesBin } from './verifyscript.js';
@@ -88,9 +88,13 @@ export function diagnose(repo) {
   if (!exists(path.join(repo.dir, '.editorconfig'))) {
     add({ id: 'editorconfig', sinceLevel: 1, severity: 'warn', title: '.editorconfig 없음', detail: '', fix: 'L1에서 배포' });
   }
-  if (!exists(path.join(repo.dir, '.claude', 'settings.json'))) {
-    add({ id: 'claude-settings', sinceLevel: 1, severity: 'warn', title: '.claude/settings.json 없음',
-      detail: '../kmjHarness 참조 선언이 없습니다.', fix: 'L1에서 배포' });
+  // 이 기기에서 에이전트가 하네스를 찾을 수 있는가 (커밋하지 않는 파일이라 기기마다 따로 본다)
+  const localDirs = readJson(path.join(repo.dir, '.claude', 'settings.local.json'), {})?.permissions?.additionalDirectories;
+  if (!(Array.isArray(localDirs) && localDirs.includes(harnessRoot))) {
+    add({ id: 'claude-settings', sinceLevel: 1, severity: 'warn', title: '이 기기의 하네스 위치가 레포에 없음',
+      detail: '.claude/settings.local.json 에 이 기기의 kmjHarness 경로가 없습니다. 에이전트가 하네스 문서를 찾지 못합니다.',
+      // L1 미만이면 아직 적을 때가 아니다 (편입하면 적용할 때 함께 적는다)
+      fix: (repo.level ?? -1) >= 1 ? '레포 폴더에서 kmjh link' : 'L1에서 배포' });
   }
 
   // — 작업 상태
