@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { readJson } from './paths.js';
 import { detectProfile, detectAddons, detectPackageManager, collectDeps } from './detect.js';
 import { profileExists } from './profiles.js';
-import { readWorkspace, readRepoConfig, handshake, listLinks, findLink } from './registry.js';
+import { readWorkspace, readRoster, readRepoConfig, handshake, listLinks, findLink, notHere } from './registry.js';
 
 // git 에 묻는 것들. 동기(CLI)와 비동기(대시보드 서버) 두 방식이 같은 목록을 쓰고,
 // 결과 해석은 아래 classifyStatus 하나가 맡는다.
@@ -154,7 +154,7 @@ function classifyStatus(dir, facts) {
 
 // git 을 부르지 않는 빠른 부분 — 파일 몇 개만 읽는다. 대시보드 첫 화면(/api/repos)이 이것만 쓴다.
 // link 는 registry.listLinks() 의 한 항목 { key, name, dir, excluded }.
-function baseRepo(link, ws = readWorkspace()) {
+function baseRepo(link, roster = readRoster()) {
   const { name, dir, key } = link;
   const files = fs.readdirSync(dir);
   const pkg = readJson(path.join(dir, 'package.json'));
@@ -173,7 +173,7 @@ function baseRepo(link, ws = readWorkspace()) {
     name, key, dir, files, pkg, cfg, deps, monorepo, packages, detectedProfile, profile,
     isGitRepo: files.includes('.git'),
     excluded: link.excluded,
-    handshake: handshake(key, cfg, ws),
+    handshake: handshake(key, cfg, roster),
   };
 }
 
@@ -188,9 +188,9 @@ function missingRepo(link) {
 }
 
 // 대시보드 목록용 요약. git · 진단 · 의존성 설치 상태는 없다 (그건 레포 하나씩 따로 읽는다).
-export function quickRepo(link, ws = readWorkspace()) {
+export function quickRepo(link, roster = readRoster()) {
   if (link.missing) return missingRepo(link);
-  const b = baseRepo(link, ws);
+  const b = baseRepo(link, roster);
   return {
     name: b.name,
     key: b.key,
@@ -274,11 +274,24 @@ export function scanWorkspace() {
   return listLinks().filter((l) => !l.missing).map((l) => scanRepo(l));
 }
 
-// 목록용. 경로가 사라진 연결도 missing: true 로 함께 준다.
+// 명단에는 있지만 이 기기에 클론·연결되지 않은 레포 (다른 기기에서 편입한 것)
+function notHereRepo(n) {
+  return {
+    name: n.name, key: n.key, dir: null, notHere: true, since: n.since,
+    level: null, profile: null, detectedProfile: null, addons: [], packageManager: null,
+    hasPackageJson: false, isGitRepo: false, monorepo: false, excluded: false,
+    handshake: { state: 'not-here', label: '이 기기에 없음' },
+  };
+}
+
+// 목록용. 경로가 사라진 연결(missing)과, 명단에만 있고 이 기기에 없는 레포(notHere)도 함께 준다.
 export function quickScanWorkspace() {
   const ws = readWorkspace();
-  return listLinks(ws).map((l) => quickRepo(l, ws));
+  const roster = readRoster();
+  return [...listLinks(ws).map((l) => quickRepo(l, roster)), ...notHere(ws, roster).map(notHereRepo)];
 }
+
+export const notHereRepos = () => notHere().map(notHereRepo);
 
 // 경로가 사라진 연결들 (CLI 목록 끝에 알린다)
 export const missingLinks = () => listLinks().filter((l) => l.missing);

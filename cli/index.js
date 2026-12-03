@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // kmjh — kmjHarness CLI. UI와 동일한 core를 호출한다.
-import { scanWorkspace, scanRepo, missingLinks } from '../core/scan.js';
+import { scanWorkspace, scanRepo, missingLinks, notHereRepos } from '../core/scan.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
 import { levelById, LEVELS, checkLevel, TOP_LEVEL } from '../core/levels.js';
 import { harnessRoot } from '../core/paths.js';
-import { readWorkspace, writeWorkspace, setExcluded, excludedNames, findLink, listLinks, lastMigration } from '../core/registry.js';
+import { readWorkspace, setExcluded, excludedNames, findLink, listLinks, lastMigration, enroll, readRoster } from '../core/registry.js';
+import { harnessNotices, harnessState } from '../core/harness.js';
 import { linkRepo, unlinkRepo, findRepos } from '../core/link.js';
 import { shortKey } from '../core/remote.js';
 import { staleDeps } from '../core/deps.js';
@@ -52,6 +53,19 @@ function noLinksNote() {
     `  ${C.d}여러 개를 찾으려면  kmjh find <폴더>${C.x}\n`);
 }
 
+// 편입 명단에는 있는데 이 기기에 클론·연결되지 않은 레포
+function notHereNote() {
+  const list = notHereRepos();
+  if (!list.length) return;
+  console.log(`  ${C.b}이 기기에 없는 편입 프로젝트 ${list.length}개${C.x} ${C.d}— 클론한 뒤 그 폴더에서 kmjh link${C.x}`);
+  for (const r of list) console.log(`    ${pad(r.name, 24)}${C.d}git clone ${r.key}.git${C.x}`);
+}
+
+// kmjHarness 자신을 커밋·push·pull 해야 하는 경우
+function harnessNote() {
+  for (const n of harnessNotices(harnessState())) console.log(`  ${C.y}${n.text}${C.x}\n    ${C.d}${n.command}${C.x}`);
+}
+
 // 연결은 남았는데 폴더가 사라진 것들
 function missingNote() {
   const gone = missingLinks();
@@ -61,7 +75,7 @@ function missingNote() {
 }
 
 function cmdList() {
-  if (!listLinks().length) return noLinksNote();
+  if (!listLinks().length) { noLinksNote(); notHereNote(); harnessNote(); return; }
   const all = scanWorkspace();
   const repos = all.filter((r) => !r.excluded);
   console.log(`\n${C.b}연결된 프로젝트${C.x} ${all.length}개  ${C.d}하네스 ${harnessRoot}${C.x}\n`);
@@ -89,7 +103,9 @@ function cmdList() {
   }
   excludedNote(all.length - repos.length);
   missingNote();
-  if (all.length !== repos.length || missingLinks().length) console.log('');
+  notHereNote();
+  harnessNote();
+  console.log('');
 }
 
 function cmdDoctor() {
@@ -164,36 +180,26 @@ function cmdPlan(apply) {
   if (!apply) { console.log(`  ${C.d}실제 적용: kmjh promote ${name} --to ${target} --apply${C.x}\n`); return; }
   if (blocked) process.exit(1);
   const res = applyPlan(repo, plan);
-  console.log(`\n  ${C.g}적용 완료${C.x} — ${res.written.length}개 파일, workspace.json 등록됨`);
+  console.log(`\n  ${C.g}적용 완료${C.x} — ${res.written.length}개 파일`);
+  if (res.enrolled) console.log(`  ${C.y}편입 명단(registry.json)에 추가했습니다${C.x} — kmjHarness 를 커밋·push 해야 다른 기기에서 보입니다`);
   if (res.local?.error) console.log(`  ${C.y}${res.local.error}${C.x}`);
   else if (res.local?.changed) console.log(`  ${C.d}이 기기의 하네스 위치를 ${res.local.path} 에 적었습니다 (커밋되지 않음)${C.x}`);
   console.log('');
 }
 
 function cmdScan() {
-  // workspace.json 은 기기마다 다르므로 커밋하지 않는다.
-  // 연결된 레포들의 kmjharness.json 을 읽어 하네스 쪽 기록(repos)을 다시 만든다. 키는 레포 주소.
+  // 연결된 레포 중 kmjharness.json 이 있는데 편입 명단(registry.json)에 없는 것을 명단에 넣는다.
+  // 명단은 커밋되는 파일이다 — 다른 기기의 레포가 들어 있으므로 여기서 지우지는 않는다.
   const repos = scanWorkspace();
-  const ws = readWorkspace();
-  ws.repos = ws.repos || {};
   let added = 0, unmanaged = 0;
   for (const r of repos) {
     if (!r.config) { unmanaged++; continue; }
-    if (!ws.repos[r.key]) added++;
-    ws.repos[r.key] = {
-      profile: r.config.profile ?? r.detectedProfile,
-      addons: r.config.addons ?? r.detectedAddons,
-      level: r.config.level ?? 0,
-      lastSync: ws.repos[r.key]?.lastSync ?? null,
-    };
+    if (enroll(r.key)) { added++; console.log(`  명단에 추가: ${r.name}  ${C.d}${shortKey(r.key)}${C.x}`); }
   }
-  // 경로가 사라진 연결의 기록은 남긴다 (폴더를 옮긴 경우 다시 연결하면 그대로 이어진다)
-  const kept = new Set(listLinks(ws).map((l) => l.key));
-  for (const key of Object.keys(ws.repos)) {
-    if (!kept.has(key)) { delete ws.repos[key]; console.log(`  ${C.d}연결이 없는 기록 제거: ${shortKey(key)}${C.x}`); }
-  }
-  writeWorkspace(ws);
-  console.log(`\n  레지스트리 갱신 — 관리 중 ${Object.keys(ws.repos).length}개 (새로 등록 ${added}개), 미편입 ${unmanaged}개\n`);
+  const total = Object.keys(readRoster().repos).length;
+  console.log(`\n  편입 명단 ${total}개 (새로 추가 ${added}개) · 이 기기의 미편입 ${unmanaged}개`);
+  if (added) console.log(`  ${C.y}registry.json 이 바뀌었습니다${C.x} — kmjHarness 를 커밋·push 해야 다른 기기에서 보입니다`);
+  console.log('');
 }
 
 // 지금 폴더(또는 준 경로)를 이 기기의 프로젝트로 연결한다
@@ -204,6 +210,7 @@ function cmdLink() {
   const head = res.already ? '이미 연결돼 있습니다' : res.moved ? '연결 위치를 옮겼습니다' : '연결했습니다';
   console.log(`\n  ${C.g}${head}${C.x}  ${C.b}${res.name}${C.x}  ${C.d}${shortKey(res.key)}${C.x}`);
   console.log(`  ${C.d}${res.dir}${C.x}`);
+  if (res.renamed) console.log(`  ${C.y}원격 주소가 바뀌어 명단의 키도 옮겼습니다${C.x} ${C.d}${shortKey(res.renamed)} → ${shortKey(res.key)} — kmjHarness 를 커밋·push 하세요${C.x}`);
   if (res.level == null) console.log(`  미편입 — 편입하려면 kmjh adopt ${res.name} --apply`);
   else console.log(`  L${res.level} 로 편입된 레포입니다.`);
   if (res.local?.error) console.log(`  ${C.y}${res.local.error}${C.x}`);
@@ -216,7 +223,7 @@ function cmdUnlink() {
   let res;
   try { res = unlinkRepo(target); } catch (e) { if (e.code === 'LINK_ERROR') fail(`\n  ${e.message}\n`); throw e; }
   console.log(`\n  연결을 끊었습니다  ${C.b}${res.name}${C.x}  ${C.d}${shortKey(res.key)}${C.x}`);
-  console.log(`  ${C.d}이 기기의 기록만 지웠습니다. 레포의 kmjharness.json · 표준 파일은 그대로입니다.${C.x}\n`);
+  console.log(`  ${C.d}이 기기의 연결만 지웠습니다. 레포 파일과 편입 명단은 그대로입니다 (이 기기에서는 '이 기기에 없음'으로 보입니다).${C.x}\n`);
 }
 
 // 폴더 아래의 git 레포를 찾아 보여 준다. 자동으로 연결하지 않는다.
@@ -283,7 +290,7 @@ const commands = {
   kmjh unlink <이름|주소|폴더>        이 기기에서 연결 끊기 (레포 파일은 그대로)
   kmjh find <폴더> [--depth N]       폴더 아래의 git 레포 찾기 (연결은 하지 않음, 기본 2단계)
   kmjh list                          연결된 프로젝트 · 편입 상태 · 지금 할 일
-  kmjh scan                          하네스 쪽 기록 재생성
+  kmjh scan                          kmjharness.json 이 있는 연결 레포를 편입 명단에 추가
   kmjh doctor [repo] [--json]        진단 (쓰기 없음)
   kmjh plan <repo> [--to N]          무엇이 바뀔지 미리보기 (--to 없으면 다음 레벨, 이미 L3면 안내만)
   kmjh promote <repo> [--to N] --apply   실제 적용
@@ -303,6 +310,7 @@ if (!['help', '--help', '-h'].includes(cmd)) {
     console.log(`\n  ${C.y}workspace.json 을 새 형식으로 바꿨습니다${C.x} — 프로젝트를 폴더 이름 대신 레포 주소로 알아봅니다.`);
     console.log(`  ${C.d}옮긴 연결 ${m.moved.length}개 (${m.from}) · 원본: ${m.backup}${C.x}`);
     if (m.skipped.length) console.log(`  ${C.d}origin 주소가 없어 옮기지 못한 폴더: ${m.skipped.join(', ')}${C.x}`);
+    if (m.enrolled?.length) console.log(`  편입돼 있던 ${m.enrolled.length}개는 명단(registry.json)으로 옮겼습니다 ${C.d}— kmjHarness 를 커밋·push 하세요${C.x}`);
   }
 }
 

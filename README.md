@@ -78,6 +78,22 @@ origin 원격이 없는 폴더는 연결할 수 없습니다.
 예전 버전(0.2 이하, 하네스와 같은 폴더의 레포를 자동으로 훑던 방식)의 `workspace.json` 은 처음 실행할 때 한 번 새 형식으로 바뀌고,
 원본은 `workspace.json.bak` 으로 남습니다.
 
+### 여러 기기에서 쓰기
+
+| 파일 | 위치 | 담는 것 | 커밋 |
+|---|---|---|---|
+| `kmjharness.json` | 프로젝트 | 프로파일 · 레벨 (핸드셰이크의 프로젝트 쪽) | 함 |
+| `registry.json` | kmjHarness | 편입된 레포 주소 명단 (핸드셰이크의 하네스 쪽) | 함 |
+| `workspace.json` | kmjHarness | 레포 주소 → 이 기기의 경로 | 안 함 |
+| `.claude/settings.local.json` | 프로젝트 | 이 기기의 kmjHarness 경로 | 안 함 |
+
+1. 기기 A에서 편입하면 프로젝트(`kmjharness.json`)와 kmjHarness(`registry.json`)가 함께 바뀝니다. **둘 다 커밋·push** 하세요.
+   kmjHarness 쪽을 잊으면 `kmjh list` 와 대시보드가 알려 줍니다.
+2. 기기 B에서 kmjHarness 를 pull 하면 편입된 프로젝트가 전부 보이고, 클론하지 않은 것은 **이 기기에 없음**으로 나옵니다.
+3. 프로젝트를 클론하고 그 폴더에서 `kmjh link` 하면 같은 레벨로 바로 이어집니다.
+
+한쪽만 등록된 프로젝트(명단에만 있거나 `kmjharness.json` 에만 있음)에는 하네스를 적용하지 않고, 무엇을 pull 해야 하는지 알려 줍니다.
+
 ### 대시보드
 
 첫 화면은 **현황** 탭 하나로 전체 상태를 봅니다. 목록은 바로 뜨고, 레포별 상태(git · 진단 · 의존성)는 몇 개씩 나눠 읽으며 채워집니다.
@@ -104,7 +120,7 @@ node cli/index.js list                        # 연결된 프로젝트 · 편입
 node cli/index.js doctor [repo] [--json]      # 진단 (쓰기 없음)
 node cli/index.js plan <repo> --to 2          # 무엇이 바뀔지 미리보기
 node cli/index.js promote <repo> --to 2 --apply
-node cli/index.js scan                        # 하네스 쪽 기록 재생성
+node cli/index.js scan                        # kmjharness.json 이 있는 연결 레포를 편입 명단에 추가
 node cli/index.js exclude <repo>              # 이 기기에서 목록에서 빼기 (include 로 되돌림)
 node cli/index.js levels                      # 편입 레벨 설명
 ```
@@ -128,7 +144,8 @@ core/        순수 로직. CLI와 UI가 공유하는 유일한 진실
   levels       편입 레벨 L0~L4 정의
   plan         레벨별 변경 계획 — dry-run 전용, 절대 쓰지 않음
   apply        계획을 실제로 디스크에 쓰는 유일한 곳
-  registry     이 기기의 기록(workspace.json) · 양방향 핸드셰이크
+  registry     이 기기의 기록(workspace.json) · 편입 명단(registry.json) · 양방향 핸드셰이크
+  harness      kmjHarness 자신의 커밋·pull 상태 (명단·스킬을 다른 기기와 맞추기)
   deps         선언 ≠ 설치 감지
   versions     툴체인 버전 비교
   steps        "지금 뭘 눌러야 하는가" 계산 (nowTask — 대시보드와 list 공용)

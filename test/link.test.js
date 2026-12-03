@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { normalizeRemote } from '../core/remote.js';
 import { linkRepo, unlinkRepo, findRepos } from '../core/link.js';
-import { readWorkspace, findLink, listLinks } from '../core/registry.js';
+import { readWorkspace, findLink, listLinks, enroll, readRoster } from '../core/registry.js';
 import { scanRepo } from '../core/scan.js';
 import { planLevel, legacySettingsCleanup } from '../core/plan.js';
 import { applyPlan, LOCAL_SETTINGS } from '../core/apply.js';
@@ -92,16 +92,16 @@ test('link: 같은 레포를 다른 폴더에서 연결하면 거부, 옛 폴더
 test('link: 원격 주소를 바꾼 폴더는 옛 연결과 기록을 새 주소로 옮긴다', () => {
   const dir = repoAt('renamed', 'https://github.com/o/old-name.git');
   linkRepo(dir);
-  const w = readWorkspace();
-  w.repos['https://github.com/o/old-name'] = { level: 0 };
-  fs.writeFileSync(process.env.KMJH_REGISTRY, JSON.stringify(w));
+  enroll('https://github.com/o/old-name');
   git('renamed', 'remote', 'set-url', 'origin', 'https://github.com/o/new-name.git');
-  linkRepo(dir);
+  const r = linkRepo(dir);
+  assert.equal(r.renamed, 'https://github.com/o/old-name');
   const after = readWorkspace();
   assert.ok(!after.links['https://github.com/o/old-name']);
   assert.ok(after.links['https://github.com/o/new-name']);
-  assert.deepEqual(after.repos['https://github.com/o/new-name'], { level: 0 });
-  assert.ok(!after.repos['https://github.com/o/old-name']);
+  const roster = readRoster().repos;
+  assert.ok(roster['https://github.com/o/new-name'], '명단의 키도 옮긴다');
+  assert.ok(!roster['https://github.com/o/old-name']);
 });
 
 test('이름이 겹치는 두 폴더는 ~2 를 붙여 구분한다', () => {
