@@ -40,8 +40,10 @@ test('형식 1 을 처음 읽으면 레포 주소 기준 연결로 옮기고 원
   assert.equal(w.links['https://github.com/o/olda'].path, path.join(ws, 'oldA'));
   assert.equal(w.links['https://github.com/o/oldb'].excluded, true, '제외 표시도 옮긴다');
   assert.equal(w.links['https://github.com/o/dup'].path, path.join(ws, 'dup1'), '같은 레포를 두 번 클론했으면 먼저 것만');
-  assert.deepEqual(w.repos, { 'https://github.com/o/olda': { profile: 'data', level: 1, lastSync: 't' } }, '폴더가 없는 기록(ghost)은 버린다');
-  assert.equal(w.harnessVersion, '0.2.0');
+  assert.equal(w.repos, undefined, 'workspace.json 에는 연결만 남는다');
+  const roster = JSON.parse(fs.readFileSync(process.env.KMJH_ROSTER, 'utf8')).repos;
+  assert.deepEqual(Object.keys(roster), ['https://github.com/o/olda'], '편입돼 있던 레포는 명단으로, 폴더가 없는 기록(ghost)은 버린다');
+  assert.deepEqual(reg.lastMigration.enrolled, ['oldA']);
   // 원본 보존
   assert.equal(fs.readFileSync(`${REG}.bak`, 'utf8'), original);
   // 무엇을 옮겼는지

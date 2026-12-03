@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { harnessRoot } from './paths.js';
 import { normalizeRemote, originOf } from './remote.js';
-import { readWorkspace, writeWorkspace, listLinks, findLink, readRepoConfig, samePath } from './registry.js';
+import { readWorkspace, writeWorkspace, listLinks, findLink, readRepoConfig, samePath, renameInRoster } from './registry.js';
 import { writeLocalLink, removeLocalLink } from './apply.js';
 
 export class LinkError extends Error {
@@ -44,12 +44,13 @@ export function linkRepo(input = process.cwd()) {
   if (prev && !samePath(prev.path, dir) && fs.existsSync(prev.path)) {
     throw new LinkError(`이 레포는 이미 다른 폴더로 연결돼 있습니다: ${prev.path}\n  그 연결을 끊으려면 kmjh unlink ${prev.path}`);
   }
-  // 같은 폴더가 다른 주소로 연결돼 있었다면(원격 주소를 바꾼 경우) 옛 연결을 옮긴다
+  // 같은 폴더가 다른 주소로 연결돼 있었다면(원격 주소를 바꾼 경우) 옛 연결을 옮긴다.
+  // 편입 명단의 키도 함께 옮긴다 (명단은 커밋되므로 kmjHarness 를 커밋·push 해야 다른 기기에 반영된다).
+  let renamed = null;
   for (const [k, v] of Object.entries(ws.links)) {
     if (k !== key && samePath(v.path, dir)) {
       delete ws.links[k];
-      if (ws.repos[k] && !ws.repos[key]) ws.repos[key] = ws.repos[k];
-      delete ws.repos[k];
+      if (renameInRoster(k, key)) renamed = k;
     }
   }
   const already = Boolean(prev && samePath(prev.path, dir));
@@ -60,15 +61,15 @@ export function linkRepo(input = process.cwd()) {
   const cfg = readRepoConfig(dir);
   const local = Number.isInteger(cfg?.level) && cfg.level >= 1 ? writeLocalLink(dir) : null;
   const link = listLinks(readWorkspace()).find((l) => l.key === key);
-  return { key, dir, name: link?.name ?? path.basename(dir), level: cfg?.level ?? null, already, moved: Boolean(prev && !already), local };
+  return { key, dir, name: link?.name ?? path.basename(dir), level: cfg?.level ?? null, already, moved: Boolean(prev && !already), renamed, local };
 }
 
 export function unlinkRepo(ref) {
   const ws = readWorkspace();
   const link = findLink(ref, ws);
   if (!link) throw new LinkError(`연결된 레포가 아닙니다: ${ref}`);
+  // 이 기기의 연결만 끊는다. 편입 명단(다른 기기와 공유)은 그대로 — 이 기기에서는 '이 기기에 없음'으로 보인다.
   delete ws.links[link.key];
-  delete ws.repos[link.key];
   writeWorkspace(ws);
   const local = link.missing ? null : removeLocalLink(link.dir);
   return { key: link.key, dir: link.dir, name: link.name, local };

@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { harnessRoot } from './paths.js';
-import { readWorkspace, writeWorkspace, harnessVersion } from './registry.js';
+import { enroll, harnessVersion } from './registry.js';
 import { managedBlock } from './markers.js';
 
 export const hash = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16);
@@ -18,6 +18,9 @@ export const hashManaged = (text) => hash(String(text ?? '').replace(/\r\n/g, '\
 
 // 쓰면 안 되는 상태면 이유를, 아니면 null 을 돌려준다. CLI · 서버 · 대시보드가 같은 판단을 쓴다.
 export function applyBlocker(repo) {
+  // 핸드셰이크가 한쪽만 된 레포에는 적용하지 않는다 — 어느 쪽이 맞는지 사람이 먼저 정해야 한다
+  if (repo.handshake?.state === 'orphan-repo') return ONE_SIDED.repo;
+  if (repo.handshake?.state === 'orphan-ws') return ONE_SIDED.ws;
   const g = repo.git;
   if (g?.inMerge) {
     return g.conflicted > 0
@@ -26,6 +29,13 @@ export function applyBlocker(repo) {
   }
   return null;
 }
+
+export const ONE_SIDED = {
+  repo: '프로젝트에는 kmjharness.json 이 있는데 하네스 명단(registry.json)에 없습니다. kmjHarness 를 git pull 하세요. '
+    + '이 기기에서 방금 편입한 거라면 kmjh scan 으로 명단에 넣고 kmjHarness 를 커밋·push 하세요.',
+  ws: '하네스 명단에는 있는데 프로젝트에 kmjharness.json 이 없습니다. 프로젝트를 git pull 하세요. '
+    + '파일을 지운 거라면 git 기록에서 되살리세요.',
+};
 
 export class ApplyBlockedError extends Error {
   constructor(message) { super(message); this.code = 'APPLY_BLOCKED'; }
@@ -77,24 +87,12 @@ export function applyPlan(repo, plan) {
     written.push('.kmjharness/manifest.json');
   }
 
-  // 하네스 측 레지스트리 갱신 (핸드셰이크 반대편). 키는 레포 주소다.
-  const key = repo.key;
-  const ws = readWorkspace();
-  ws.harnessVersion = harnessVersion();
-  ws.repos = ws.repos || {};
-  if (key) {
-    ws.repos[key] = {
-      profile: repo.profile ?? repo.detectedProfile,
-      addons: repo.detectedAddons,
-      level: plan.toLevel,
-      lastSync: new Date().toISOString(),
-    };
-  }
-  writeWorkspace(ws);
+  // 핸드셰이크 반대편: 편입 명단(registry.json — 커밋된다)에 레포 주소를 넣는다. 이미 있으면 그대로.
+  const enrolled = repo.key ? enroll(repo.key) : false;
 
   // L1 이상이면 이 기기의 하네스 위치를 레포에 알려 준다 (커밋되지 않는 파일)
   const local = plan.toLevel >= 1 ? writeLocalLink(repo.dir) : null;
-  return { written, removed, registered: repo.name, level: plan.toLevel, local };
+  return { written, removed, registered: repo.name, enrolled, level: plan.toLevel, local };
 }
 
 // ── 이 기기에만 남는 파일 ────────────────────────────────────

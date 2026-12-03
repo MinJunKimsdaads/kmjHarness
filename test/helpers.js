@@ -13,10 +13,13 @@ export const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'kmjh-test-'));
 process.env.KMJH_WORKSPACE = ws;
 // 진짜 kmjHarness/workspace.json 을 건드리지 않도록 레지스트리도 임시 폴더로 (파일이라 레포로 잡히지 않는다)
 process.env.KMJH_REGISTRY = path.join(ws, 'workspace.json');
+// 편입 명단(registry.json)도 마찬가지
+process.env.KMJH_ROSTER = path.join(ws, 'registry.json');
+export const readRosterFile = () => { try { return JSON.parse(fs.readFileSync(process.env.KMJH_ROSTER, 'utf8')).repos || {}; } catch { return {}; } };
 
 const REGISTRY = process.env.KMJH_REGISTRY;
 const readReg = () => { try { return JSON.parse(fs.readFileSync(REGISTRY, 'utf8')); } catch { return {}; } };
-const writeReg = (obj) => fs.writeFileSync(REGISTRY, JSON.stringify({ version: 2, links: {}, repos: {}, ...obj }, null, 2) + '\n');
+const writeReg = (obj) => fs.writeFileSync(REGISTRY, JSON.stringify({ version: 2, links: {}, ...obj }, null, 2) + '\n');
 
 export const keyOf = (rel) => `https://example.test/ws/${rel.replaceAll('\\', '/').toLowerCase()}`;
 
@@ -33,9 +36,10 @@ export function linkDir(rel) {
   return key;
 }
 
-// workspace.json 을 통째로 다시 쓰되, 지금까지의 연결은 남긴다
-export function resetWorkspace(extra = {}) {
+// workspace.json 을 통째로 다시 쓰되, 지금까지의 연결은 남긴다. roster 를 주면 편입 명단도 그것으로 바꾼다.
+export function resetWorkspace({ roster, ...extra } = {}) {
   writeReg({ links: readReg().links || {}, ...extra });
+  if (roster) fs.writeFileSync(process.env.KMJH_ROSTER, JSON.stringify({ repos: roster }, null, 2) + '\n');
 }
 
 const topOf = (rel) => rel.replaceAll('\\', '/').split('/')[0];

@@ -30,9 +30,13 @@ export function diagnose(repo) {
     f.push({ id: 'handshake', sinceLevel: 0, severity: 'warn', title: '미편입 레포',
       detail: 'kmjharness.json이 없습니다. 하네스가 관리하지 않는 상태입니다.', fix: 'L0으로 편입' });
   } else if (repo.handshake.state === 'orphan-repo') {
-    f.push({ id: 'handshake', sinceLevel: 0, severity: 'info', title: '하네스 레지스트리에 없음',
-      detail: 'workspace.json 은 머신마다 다르므로 커밋하지 않습니다. 클론 직후엔 비어 있는 게 정상입니다.',
-      fix: 'kmjh scan 으로 자동 복구' });
+    f.push({ id: 'handshake', sinceLevel: 0, severity: 'warn', title: '하네스 명단(registry.json)에 없음',
+      detail: 'kmjharness.json 은 있는데 하네스 명단에 없습니다. kmjHarness 를 pull 하지 않았거나, 편입한 기기에서 push 하지 않은 경우입니다. 맞춰질 때까지 하네스를 적용하지 않습니다.',
+      fix: 'kmjHarness 에서 git pull (이 기기에서 방금 편입했다면 kmjh scan 후 커밋·push)' });
+  } else if (repo.handshake.state === 'orphan-ws') {
+    f.push({ id: 'handshake', sinceLevel: 0, severity: 'warn', title: '프로젝트에 kmjharness.json 없음',
+      detail: '하네스 명단에는 있는데 프로젝트 쪽 선언이 없습니다. 프로젝트를 pull 하지 않았거나 파일이 지워진 경우입니다. 맞춰질 때까지 하네스를 적용하지 않습니다.',
+      fix: '프로젝트에서 git pull' });
   } else if (repo.handshake.state !== 'linked') {
     f.push({ id: 'handshake', sinceLevel: 0, severity: 'warn', title: `핸드셰이크 불일치 — ${repo.handshake.label}`,
       detail: '프로젝트와 하네스의 선언이 일치하지 않습니다.', fix: '재동기화' });

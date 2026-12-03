@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { levelById, LEVELS, TOP_LEVEL } from './levels.js';
 import { harnessVersion } from './registry.js';
+import { ONE_SIDED } from './apply.js';
 import { agoKo } from './time.js';
 import { hasEslintConfig, harnessShipsEslint, lintUsesEslint } from './eslintcfg.js';
 
@@ -100,6 +101,13 @@ export function nowTask(repo, diagnosis = null, deps = null, { pendingSync = 0, 
   const g = repo.git || {};
   const level = repo.level ?? null;
 
+  // 핸드셰이크가 한쪽만 됨 — 무엇을 pull 해야 하는지가 먼저다 (적용은 막힌다)
+  const hs = repo.handshake?.state;
+  if (hs === 'orphan-repo' || hs === 'orphan-ws') {
+    return { kind: 'block', step: null, action: null,
+      text: hs === 'orphan-repo' ? 'kmjHarness 를 pull — 하네스 명단에 없음' : '프로젝트를 pull — kmjharness.json 없음',
+      why: hs === 'orphan-repo' ? ONE_SIDED.repo : ONE_SIDED.ws };
+  }
   if (g.inMerge || has('merge-conflict')) {
     const op = OP_KO[g.operation] ?? '병합';
     return { kind: 'block', step: 'git', action: null,

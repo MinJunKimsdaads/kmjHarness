@@ -16,7 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { harnessRoot, toolchain } from '../core/paths.js';
 import { scanWorkspace, scanRepoAsync, quickScanWorkspace, listRepoNames } from '../core/scan.js';
-import { findLink } from '../core/registry.js';
+import { findLink, notHere } from '../core/registry.js';
+import { harnessStateAsync, harnessNotices } from '../core/harness.js';
 import { diagnose } from '../core/doctor.js';
 import { planLevel } from '../core/plan.js';
 import { applyPlan, applyBlocker } from '../core/apply.js';
@@ -64,6 +65,8 @@ async function findRepo(name) {
   // 연결은 있는데 폴더가 사라졌으면 목록에는 보이므로, 무엇을 하면 되는지 알려 준다
   const gone = findLink(name);
   if (gone?.missing && gone.name === name) throw new HttpError(404, `폴더를 찾을 수 없습니다 (${gone.dir}) — 옮겼다면 그 폴더에서 kmjh link`);
+  const away = !gone && notHere().find((n) => n.name === name);
+  if (away) throw new HttpError(404, `이 기기에 없습니다 — git clone ${away.key}.git 한 뒤 그 폴더에서 kmjh link`);
   if (!listRepoNames().includes(name)) throw new HttpError(404, '레포를 찾을 수 없습니다');
   return scanRepoAsync(findLink(name));
 }
@@ -136,6 +139,12 @@ async function handle(req, res, port) {
   // 빠른 목록 — git · 진단 · 의존성 검사를 하지 않는다.
   if (url.pathname === '/api/repos') {
     return json(res, 200, { harnessRoot, harnessVersion: harnessVersion(), repos: quickScanWorkspace(), runs: allJobs() });
+  }
+
+  // kmjHarness 자신의 git 상태 (명단·스킬을 커밋·pull 해야 하는가). 목록이 git 을 기다리지 않게 따로 둔다.
+  if (url.pathname === '/api/harness') {
+    const harness = await harnessStateAsync();
+    return json(res, 200, { ...harness, notices: harnessNotices(harness) });
   }
 
   // 레포 하나의 전부
